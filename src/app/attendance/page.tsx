@@ -19,6 +19,8 @@ import {
   X,
   ShieldAlert,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { ElectricBorder } from "@/components/ui/ElectricBorder";
@@ -35,6 +37,8 @@ export default function AttendancePage() {
   // Filters
   const [selectedSubject, setSelectedSubject] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("");
+  const [dateRangeFilter, setDateRangeFilter] = useState<"today" | "7d" | "30d" | "all">("7d");
+  const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
   // Modals
   const [showBunkModal, setShowBunkModal] = useState(false);
@@ -453,167 +457,300 @@ export default function AttendancePage() {
           )}
         </div>
 
-        {/* Detailed Attendance Records Table with filters */}
-        <div className="rounded-3xl border bg-card p-4 sm:p-6 shadow-sm space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-bold text-foreground">Attendance Records & History</h2>
-              <p className="text-xs text-muted-foreground">
-                Click "Edit" on any historical record to update it with audit logging.
-              </p>
-            </div>
+        {/* Detailed Attendance Records Grouped by Date */}
+        {(() => {
+          const nowMs = Date.now();
+          const todayKey = new Date().toISOString().split("T")[0];
+          const filteredByDate = records.filter((r) => {
+            if (dateRangeFilter === "all") return true;
+            const dKey = new Date(r.date).toISOString().split("T")[0];
+            if (dateRangeFilter === "today") return dKey === todayKey;
+            const diffDays = (nowMs - new Date(r.date).getTime()) / (1000 * 60 * 60 * 24);
+            if (dateRangeFilter === "7d") return diffDays <= 7;
+            if (dateRangeFilter === "30d") return diffDays <= 30;
+            return true;
+          });
 
-            {/* Filters */}
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={selectedSubject}
-                onChange={(e) => setSelectedSubject(e.target.value)}
-                className="rounded-xl border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none max-w-full"
-              >
-                <option value="">All Subjects</option>
-                {subjects.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.code} - {s.name}
-                  </option>
-                ))}
-              </select>
+          const dateGroupMap: Record<string, any[]> = {};
+          for (const r of filteredByDate) {
+            const dKey = new Date(r.date).toISOString().split("T")[0];
+            if (!dateGroupMap[dKey]) dateGroupMap[dKey] = [];
+            dateGroupMap[dKey].push(r);
+          }
 
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="rounded-xl border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none max-w-full"
-              >
-                <option value="">All Statuses</option>
-                <option value="Attended">Attended</option>
-                <option value="Absent">Absent</option>
-                <option value="Cancelled">Cancelled</option>
-                <option value="Pending">Pending</option>
-              </select>
+          const sortedDateKeys = Object.keys(dateGroupMap).sort((a, b) => b.localeCompare(a));
+          const isAnyExpanded = sortedDateKeys.some((k, idx) =>
+            expandedDates[k] !== undefined ? expandedDates[k] : idx === 0
+          );
 
-              <button
-                onClick={handleSyncTimetable}
-                disabled={isSyncing}
-                className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
-                title="Synchronize records with active timetable (removes mismatched subjects)"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin text-primary" : ""}`} />
-                <span>{isSyncing ? "Syncing..." : "Sync Timetable"}</span>
-              </button>
+          const toggleDate = (dKey: string, idx: number) => {
+            const currentlyOpen = expandedDates[dKey] !== undefined ? expandedDates[dKey] : idx === 0;
+            setExpandedDates((prev) => ({ ...prev, [dKey]: !currentlyOpen }));
+          };
 
-              <a
-                href="/api/reports/export-csv?type=logs"
-                download
-                className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>CSV</span>
-              </a>
-            </div>
-          </div>
+          const toggleAllDates = () => {
+            const nextState: Record<string, boolean> = {};
+            for (const k of sortedDateKeys) {
+              nextState[k] = !isAnyExpanded;
+            }
+            setExpandedDates(nextState);
+          };
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[600px]">
-              <thead className="border-b bg-muted/40 text-muted-foreground uppercase text-[10px] font-bold">
-                <tr>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Subject</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Source</th>
-                  <th className="px-4 py-3">Notes</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {records.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="text-center py-8 text-muted-foreground">
-                      No attendance records match your filter.
-                    </td>
-                  </tr>
-                ) : (
-                  records.map((r) => (
-                    <tr key={r._id} className="hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-3 font-medium text-foreground whitespace-nowrap">
-                        {formatDate(r.date)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-foreground">
-                          {r.subjectId?.code || "Unknown"}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground truncate max-w-[150px]">
-                          {r.subjectId?.name}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                            r.status === "Attended"
-                              ? "bg-emerald-500/10 text-emerald-500"
-                              : r.status === "Absent"
-                              ? "bg-red-500/10 text-red-500"
-                              : r.status === "Cancelled"
-                              ? "bg-zinc-500/10 text-zinc-400"
-                              : "bg-amber-500/10 text-amber-500"
-                          }`}
+          return (
+            <div className="rounded-3xl border bg-card p-4 sm:p-6 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold text-foreground">Attendance Records &amp; History</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Grouped by day for clarity. Click any date to expand or collapse its periods.
+                  </p>
+                </div>
+
+                {/* Filters */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={dateRangeFilter}
+                    onChange={(e) => setDateRangeFilter(e.target.value as any)}
+                    className="rounded-xl border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none max-w-full"
+                    aria-label="Filter by date range"
+                  >
+                    <option value="today">Today</option>
+                    <option value="7d">Last 7 Days</option>
+                    <option value="30d">Last 30 Days</option>
+                    <option value="all">All Dates</option>
+                  </select>
+
+                  <select
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                    className="rounded-xl border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none max-w-full"
+                  >
+                    <option value="">All Subjects</option>
+                    {subjects.map((s) => (
+                      <option key={s._id} value={s._id}>
+                        {s.code} - {s.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={selectedStatus}
+                    onChange={(e) => setSelectedStatus(e.target.value)}
+                    className="rounded-xl border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none max-w-full"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="Attended">Attended</option>
+                    <option value="Absent">Absent</option>
+                    <option value="Cancelled">Cancelled</option>
+                    <option value="Pending">Pending</option>
+                  </select>
+
+                  {sortedDateKeys.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={toggleAllDates}
+                      className="rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    >
+                      {isAnyExpanded ? "Collapse All" : "Expand All"}
+                    </button>
+                  )}
+
+                  <button
+                    onClick={handleSyncTimetable}
+                    disabled={isSyncing}
+                    className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
+                    title="Synchronize records with active timetable (removes mismatched subjects)"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin text-primary" : ""}`} />
+                    <span>{isSyncing ? "Syncing..." : "Sync Timetable"}</span>
+                  </button>
+
+                  <a
+                    href="/api/reports/export-csv?type=logs"
+                    download
+                    className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>CSV</span>
+                  </a>
+                </div>
+              </div>
+
+              {sortedDateKeys.length === 0 ? (
+                <div className="text-center py-8 text-xs text-muted-foreground rounded-2xl border border-dashed">
+                  No attendance records match your filter.
+                  {dateRangeFilter !== "all" && (
+                    <button
+                      type="button"
+                      onClick={() => setDateRangeFilter("all")}
+                      className="ml-2 text-primary font-semibold hover:underline"
+                    >
+                      Show All Dates
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {sortedDateKeys.map((dKey, idx) => {
+                    const dayRecords = dateGroupMap[dKey];
+                    const isOpen = expandedDates[dKey] !== undefined ? expandedDates[dKey] : idx === 0;
+                    const attendedCnt = dayRecords.filter((r) => r.status === "Attended").length;
+                    const absentCnt = dayRecords.filter((r) => r.status === "Absent").length;
+                    const pendingCnt = dayRecords.filter((r) => r.status === "Pending").length;
+                    const cancelledCnt = dayRecords.filter((r) => r.status === "Cancelled").length;
+                    const displayDate = new Date(dKey + "T00:00:00Z").toLocaleDateString("en-US", {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                      timeZone: "UTC",
+                    });
+
+                    return (
+                      <div key={dKey} className="rounded-2xl border bg-background/40 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleDate(dKey, idx)}
+                          className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-muted/30 hover:bg-muted/50 transition-colors text-left"
                         >
-                          {r.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {r.notes?.includes("[Interchanged") ? (
-                          <span className="rounded-md bg-purple-500/10 text-purple-400 font-bold px-2 py-0.5 text-[10px] border border-purple-500/20">
-                            Interchanged
-                          </span>
-                        ) : r.notes?.includes("[Extra") ? (
-                          <span className="rounded-md bg-blue-500/10 text-blue-400 font-bold px-2 py-0.5 text-[10px] border border-blue-500/20">
-                            Extra Class
-                          </span>
-                        ) : r.notes?.includes("[Lab") ? (
-                          <span className="rounded-md bg-cyan-500/10 text-cyan-400 font-bold px-2 py-0.5 text-[10px] border border-cyan-500/20">
-                            Lab Session
-                          </span>
-                        ) : r.source === "daily_checkin" ? (
-                          <span className="text-muted-foreground text-xs">4 PM Check-in</span>
-                        ) : r.source === "ai_assistant" ? (
-                          <span className="text-muted-foreground text-xs">AI Assistant</span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">Manual</span>
+                          <div className="flex items-center gap-2.5">
+                            {isOpen ? (
+                              <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                            )}
+                            <span className="text-xs sm:text-sm font-bold text-foreground">
+                              {displayDate}
+                            </span>
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                              {dayRecords.length} {dayRecords.length === 1 ? "period" : "periods"}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                            {attendedCnt > 0 && (
+                              <span className="rounded-md bg-emerald-500/10 text-emerald-500 px-2 py-0.5">
+                                {attendedCnt} Attended
+                              </span>
+                            )}
+                            {absentCnt > 0 && (
+                              <span className="rounded-md bg-red-500/10 text-red-500 px-2 py-0.5">
+                                {absentCnt} Absent
+                              </span>
+                            )}
+                            {pendingCnt > 0 && (
+                              <span className="rounded-md bg-amber-500/10 text-amber-500 px-2 py-0.5">
+                                {pendingCnt} Pending
+                              </span>
+                            )}
+                            {cancelledCnt > 0 && (
+                              <span className="rounded-md bg-zinc-500/10 text-zinc-400 px-2 py-0.5">
+                                {cancelledCnt} Cancelled
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
+                        {isOpen && (
+                          <div className="overflow-x-auto border-t">
+                            <table className="w-full text-left text-xs min-w-[540px]">
+                              <thead className="bg-muted/20 text-muted-foreground uppercase text-[10px] font-bold border-b">
+                                <tr>
+                                  <th className="px-4 py-2.5">Subject</th>
+                                  <th className="px-4 py-2.5">Status</th>
+                                  <th className="px-4 py-2.5">Source</th>
+                                  <th className="px-4 py-2.5">Notes</th>
+                                  <th className="px-4 py-2.5 text-right">Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {dayRecords.map((r) => (
+                                  <tr key={r._id} className="hover:bg-muted/30 transition-colors">
+                                    <td className="px-4 py-2.5">
+                                      <div className="font-bold text-foreground">
+                                        {r.subjectId?.code || "Unknown"}
+                                      </div>
+                                      <div className="text-[11px] text-muted-foreground truncate max-w-[180px]">
+                                        {r.subjectId?.name}
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-2.5 whitespace-nowrap">
+                                      <span
+                                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                          r.status === "Attended"
+                                            ? "bg-emerald-500/10 text-emerald-500"
+                                            : r.status === "Absent"
+                                            ? "bg-red-500/10 text-red-500"
+                                            : r.status === "Cancelled"
+                                            ? "bg-zinc-500/10 text-zinc-400"
+                                            : "bg-amber-500/10 text-amber-500"
+                                        }`}
+                                      >
+                                        {r.status}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 whitespace-nowrap">
+                                      {r.notes?.includes("[Interchanged") ? (
+                                        <span className="rounded-md bg-purple-500/10 text-purple-400 font-bold px-2 py-0.5 text-[10px] border border-purple-500/20">
+                                          Interchanged
+                                        </span>
+                                      ) : r.notes?.includes("[Extra") ? (
+                                        <span className="rounded-md bg-blue-500/10 text-blue-400 font-bold px-2 py-0.5 text-[10px] border border-blue-500/20">
+                                          Extra Class
+                                        </span>
+                                      ) : r.notes?.includes("[Lab") ? (
+                                        <span className="rounded-md bg-cyan-500/10 text-cyan-400 font-bold px-2 py-0.5 text-[10px] border border-cyan-500/20">
+                                          Lab Session
+                                        </span>
+                                      ) : r.source === "daily_checkin" ? (
+                                        <span className="text-muted-foreground text-xs">4 PM Check-in</span>
+                                      ) : r.source === "ai_assistant" ? (
+                                        <span className="text-muted-foreground text-xs">AI Assistant</span>
+                                      ) : (
+                                        <span className="text-muted-foreground text-xs">Manual</span>
+                                      )}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-muted-foreground max-w-xs truncate">
+                                      {r.notes || "—"}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                                      <button
+                                        onClick={() => {
+                                          setEditRecord(r);
+                                          setEditForm({
+                                            status: r.status,
+                                            notes: r.notes || "",
+                                            reason: "",
+                                          });
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors"
+                                      >
+                                        <Edit2 className="h-3.5 w-3.5" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        onClick={() => handleDeleteRecord(r._id)}
+                                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-500 hover:bg-red-500/10 transition-colors"
+                                        title="Delete Record"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        <span>Delete</span>
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground max-w-xs truncate">
-                        {r.notes || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                        <button
-                          onClick={() => {
-                            setEditRecord(r);
-                            setEditForm({
-                              status: r.status,
-                              notes: r.notes || "",
-                              reason: "",
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          onClick={() => handleDeleteRecord(r._id)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-500 hover:bg-red-500/10 transition-colors"
-                          title="Delete Record"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Delete</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Bunk Calculator Modal */}
         {showBunkModal && (
