@@ -74,14 +74,14 @@ export default function ReportsPage() {
         </div>
 
         {/* Loading skeleton */}
-        {loading && (
+        {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-pulse">
             {[1, 2, 3].map((i) => (
               <div key={i} className="rounded-3xl border bg-muted/40 p-6 h-28" />
             ))}
           </div>
-        )}
-
+        ) : (
+        <>
         {/* Analytics Summary */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
           <div className="rounded-3xl border bg-card p-4 sm:p-6 shadow-sm space-y-3">
@@ -269,6 +269,8 @@ export default function ReportsPage() {
             </table>
           </div>
         </div>
+        </>
+        )}
       </div>
     </AppLayout>
   );

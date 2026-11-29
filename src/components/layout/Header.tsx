@@ -16,32 +16,22 @@ import { useTheme } from "./ThemeProvider";
 import Link from "next/link";
 import { PWAInstallPrompt } from "@/components/pwa/PWAInstallPrompt";
 import { ThemeSwitch } from "./ThemeSwitch";
+import { clearAuthCache } from "./AppLayout";
 
 interface HeaderProps {
   onToggleSidebar: () => void;
+  user?: any;
 }
 
-export function Header({ onToggleSidebar }: HeaderProps) {
+export function Header({ onToggleSidebar, user }: HeaderProps) {
   const router = useRouter();
   const { theme, setTheme, actualTheme } = useTheme();
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [user, setUser] = useState<any>(null);
   const notifRef = useRef<HTMLDivElement>(null); // BUG FIX: for outside-click close
 
   useEffect(() => {
-    // Fetch current user
-    fetch("/api/auth/me")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.user) {
-          setUser(data.user);
-        }
-      })
-      .catch(() => {});
-
-    // Fetch unread notifications
     fetchNotifications();
   }, []);
 
@@ -81,6 +71,7 @@ export function Header({ onToggleSidebar }: HeaderProps) {
   };
 
   const handleLogout = async () => {
+    clearAuthCache();
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       router.push("/auth/login");

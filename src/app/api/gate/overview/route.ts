@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const subjects = await GateSubject.find({ userId: userObjectId }).sort({ priorityOrder: 1 });
+    const subjects = await GateSubject.find({ userId: userObjectId }).sort({ priorityOrder: 1 }).lean();
 
     const workload = calculateGateWorkload({
       subjects,
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
     const todayProgress = await GateProgress.find({
       userId: userObjectId,
       date: { $gte: startOfDay, $lte: endOfDay },
-    }).populate("subjectId", "name code color");
+    }).populate("subjectId", "name code color").lean();
 
     const todayHoursStudied = todayProgress.reduce((sum, p) => sum + (p.hoursStudied || 0), 0);
     const todayVideosCompleted = todayProgress.reduce((sum, p) => sum + (p.videosCompleted || 0), 0);

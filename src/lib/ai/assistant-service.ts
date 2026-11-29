@@ -5,33 +5,30 @@ import { Conversation, IConversation } from "@/lib/db/models/Conversation";
 import { User } from "@/lib/db/models/User";
 import { AI_TOOLS_DEFINITIONS, executeAiTool } from "./tools";
 import mongoose from "mongoose";
+import { Subject } from "@/lib/db/models/Subject";
+import { Attendance } from "@/lib/db/models/Attendance";
+import { Timetable } from "@/lib/db/models/Timetable";
+import { AcademicEvent } from "@/lib/db/models/AcademicEvent";
+import { GateUserSettings } from "@/lib/db/models/GateUserSettings";
+import { GateSubject } from "@/lib/db/models/GateSubject";
+import { UploadedDocument } from "@/lib/db/models/UploadedDocument";
 
 async function buildLiveAcademicContext(userObjectId: mongoose.Types.ObjectId, userDoc: any): Promise<string> {
   try {
-    const [{ Subject }, { Attendance }, { Timetable }, { AcademicEvent }, { GateUserSettings }, { GateSubject }, { UploadedDocument }] =
-      await Promise.all([
-        import("@/lib/db/models/Subject"),
-        import("@/lib/db/models/Attendance"),
-        import("@/lib/db/models/Timetable"),
-        import("@/lib/db/models/AcademicEvent"),
-        import("@/lib/db/models/GateUserSettings"),
-        import("@/lib/db/models/GateSubject"),
-        import("@/lib/db/models/UploadedDocument"),
-      ]);
-
     const [subjects, attendanceAgg, timetableSlots, events, gateSettings, gateSubjects, uploadedDocs] = await Promise.all([
-      Subject.find({ userId: userObjectId }).sort({ code: 1 }),
+      Subject.find({ userId: userObjectId }).sort({ code: 1 }).lean(),
       Attendance.aggregate([
         { $match: { userId: userObjectId } },
         { $group: { _id: { subjectId: "$subjectId", status: "$status" }, count: { $sum: 1 } } },
       ]),
       Timetable.find({ userId: userObjectId, isActive: true })
         .populate("subjectId", "code name")
-        .sort({ dayOfWeek: 1, "timeSlot.startTime": 1 }),
-      AcademicEvent.find({ userId: userObjectId }).sort({ date: 1 }).limit(20),
-      GateUserSettings.findOne({ userId: userObjectId }),
-      GateSubject.find({ userId: userObjectId }).sort({ priorityOrder: 1 }),
-      UploadedDocument.find({ userId: userObjectId }).sort({ createdAt: -1 }).limit(3).select("filename fileType createdAt"),
+        .sort({ dayOfWeek: 1, "timeSlot.startTime": 1 })
+        .lean(),
+      AcademicEvent.find({ userId: userObjectId }).sort({ date: 1 }).limit(20).lean(),
+      GateUserSettings.findOne({ userId: userObjectId }).lean(),
+      GateSubject.find({ userId: userObjectId }).sort({ priorityOrder: 1 }).lean(),
+      UploadedDocument.find({ userId: userObjectId }).sort({ createdAt: -1 }).limit(3).select("filename fileType createdAt").lean(),
     ]);
 
     const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);

@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 interface SidebarProps {
   isOpen: boolean;
   onClose?: () => void;
+  user?: any;
 }
 
 const NAV_ITEMS = [
@@ -36,17 +37,30 @@ const NAV_ITEMS = [
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 
-export function Sidebar({ isOpen, onClose }: SidebarProps) {
+export function Sidebar({ isOpen, onClose, user }: SidebarProps) {
   const pathname = usePathname();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const isAdmin = user?.email?.toLowerCase() === "chenthilhari@gmail.com";
   const [pendingCount, setPendingCount] = useState(0);
   const [examLabel, setExamLabel] = useState("Exam");
   const [examBadge, setExamBadge] = useState("PLANNER");
 
   useEffect(() => {
-    checkAdmin();
     loadExamLabel();
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    fetch("/api/admin/users", { signal: controller.signal })
+      .then((res) => res.json())
+      .then((adminData) => {
+        if (adminData.success && adminData.counts) {
+          setPendingCount(adminData.counts.pending || 0);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isAdmin]);
 
   const loadExamLabel = async () => {
     try {
@@ -61,29 +75,6 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           const type = data.settings.examType || "EXAM";
           setExamLabel(label);
           setExamBadge(type.split(" ")[0].toUpperCase().slice(0, 6) || "EXAM");
-        }
-      }
-    } catch (err) {
-      // ignore
-    }
-  };
-
-  const checkAdmin = async () => {
-    try {
-      const res = await fetch("/api/auth/me");
-      const data = await res.json();
-      if (data.success && data.user) {
-        // Admin panel is strictly reserved for Hari's login
-        const adminStatus =
-          data.user.email?.toLowerCase() === "chenthilhari@gmail.com";
-        setIsAdmin(adminStatus);
-        if (adminStatus) {
-          // Fetch pending requests count
-          const adminRes = await fetch("/api/admin/users");
-          const adminData = await adminRes.json();
-          if (adminData.success && adminData.counts) {
-            setPendingCount(adminData.counts.pending || 0);
-          }
         }
       }
     } catch (err) {

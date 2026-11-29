@@ -22,24 +22,21 @@ export async function GET(req: NextRequest) {
 
     await connectToDatabase();
 
-    // Fetch user to get their target attendance percentage setting
-    const userDoc = await User.findById(user.userId).select("targetAttendancePercentage");
-    const defaultTarget = userDoc?.targetAttendancePercentage || 75;
-
-    // Fetch all user's subjects
-    const subjects = await Subject.find({ userId: user.userId }).sort({ code: 1 });
-
-    // Aggregate attendance counts by subject and status
-    // Note: Cancelled and Pending are tracked but do NOT count towards conducted classes!
-    const attendanceAgg = await Attendance.aggregate([
-      { $match: { userId: userDoc?._id || user.userId } },
-      {
-        $group: {
-          _id: { subjectId: "$subjectId", status: "$status" },
-          count: { $sum: 1 },
+    // Fetch user + subjects + attendance aggregation in parallel
+    const [userDoc, subjects, attendanceAgg] = await Promise.all([
+      User.findById(user.userId).select("targetAttendancePercentage").lean(),
+      Subject.find({ userId: user.userId }).sort({ code: 1 }).lean(),
+      Attendance.aggregate([
+        { $match: { userId: new (await import("mongoose")).default.Types.ObjectId(user.userId) } },
+        {
+          $group: {
+            _id: { subjectId: "$subjectId", status: "$status" },
+            count: { $sum: 1 },
+          },
         },
-      },
+      ]),
     ]);
+    const defaultTarget = userDoc?.targetAttendancePercentage || 75;
 
     // Build lookup map: `${subjectId}_${status}` -> count
     const countMap: Record<string, number> = {};
@@ -75,8 +72,8 @@ export async function GET(req: NextRequest) {
 
     // Cross-reference Timetable and Academic Events to compute End-of-Semester Projections
     const [timetableSlots, academicEvents] = await Promise.all([
-      Timetable.find({ userId: user.userId, isActive: true }).select("subjectId dayOfWeek"),
-      AcademicEvent.find({ userId: user.userId }).select("date endDate type isHoliday"),
+      Timetable.find({ userId: user.userId, isActive: true }).select("subjectId dayOfWeek").lean(),
+      AcademicEvent.find({ userId: user.userId }).select("date endDate type isHoliday").lean(),
     ]);
 
     const semesterPredictions = calculateSemesterPredictions({

@@ -116,19 +116,26 @@ export default function GatePlannerPage() {
   const [actionMessage, setActionMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   useEffect(() => {
-    loadAllData();
+    const controller = new AbortController();
+    loadOverview(controller.signal);
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadTabData(activeTab, controller.signal);
+    return () => controller.abort();
+  }, [activeTab]);
 
   const showNotification = (text: string, type: "success" | "error" = "success") => {
     setActionMessage({ text, type });
     setTimeout(() => setActionMessage(null), 5000);
   };
 
-  const loadAllData = async () => {
+  const loadOverview = async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      // 1. Overview & Workload
-      const resOverview = await fetch("/api/gate/overview");
+      const resOverview = await fetch("/api/gate/overview", { signal });
       const dataOverview = await resOverview.json();
       if (dataOverview.success) {
         setOverview(dataOverview);
@@ -152,36 +159,47 @@ export default function GatePlannerPage() {
           });
         }
       }
-
-      // 2. Schedule
-      const resSched = await fetch("/api/gate/schedule?days=14");
-      const dataSched = await resSched.json();
-      if (dataSched.success) setScheduleData(dataSched);
-
-      // 3. Analytics
-      const resAnalytics = await fetch("/api/gate/analytics");
-      const dataAnalytics = await resAnalytics.json();
-      if (dataAnalytics.success) setAnalyticsData(dataAnalytics);
-
-      // 4. Progress Logs
-      const resProg = await fetch("/api/gate/progress?limit=20");
-      const dataProg = await resProg.json();
-      if (dataProg.success) setProgressLogs(dataProg.logs || []);
-
-      // 5. PYQ Data
-      const resPYQ = await fetch("/api/gate/pyq");
-      const dataPYQ = await resPYQ.json();
-      if (dataPYQ.success) setPyqData(dataPYQ);
-
-      // 6. Mistakes Data
-      const resMistakes = await fetch("/api/gate/mistakes");
-      const dataMistakes = await resMistakes.json();
-      if (dataMistakes.success) setMistakesData(dataMistakes);
     } catch (err: any) {
-      console.error("Error loading GATE planner data:", err);
+      if (err?.name !== "AbortError") {
+        console.error("Error loading GATE overview:", err);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadTabData = async (tab: string, signal?: AbortSignal, force = false) => {
+    try {
+      if (tab === "schedule" && (force || !scheduleData)) {
+        const res = await fetch("/api/gate/schedule?days=14", { signal });
+        const data = await res.json();
+        if (data.success) setScheduleData(data);
+      } else if (tab === "analytics" && (force || !analyticsData)) {
+        const res = await fetch("/api/gate/analytics", { signal });
+        const data = await res.json();
+        if (data.success) setAnalyticsData(data);
+      } else if (tab === "tracker" && (force || progressLogs.length === 0)) {
+        const res = await fetch("/api/gate/progress?limit=20", { signal });
+        const data = await res.json();
+        if (data.success) setProgressLogs(data.logs || []);
+      } else if (tab === "pyq" && (force || !pyqData || !mistakesData)) {
+        const [resPYQ, resMistakes] = await Promise.all([
+          fetch("/api/gate/pyq", { signal }),
+          fetch("/api/gate/mistakes", { signal }),
+        ]);
+        const [dataPYQ, dataMistakes] = await Promise.all([resPYQ.json(), resMistakes.json()]);
+        if (dataPYQ.success) setPyqData(dataPYQ);
+        if (dataMistakes.success) setMistakesData(dataMistakes);
+      }
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("Error loading tab data:", err);
+      }
+    }
+  };
+
+  const loadAllData = async () => {
+    await Promise.all([loadOverview(), loadTabData(activeTab, undefined, true)]);
   };
 
   const handleLogProgress = async (e: React.FormEvent) => {
