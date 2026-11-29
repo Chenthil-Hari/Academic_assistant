@@ -606,10 +606,12 @@ export async function executeAiTool(
       return {
         name: user.name,
         email: user.email,
-        college: user.college || "Amrita Vishwa Vidhyapeetham",
-        branch: user.branch || "Computer Science",
-        semester: user.semester || 6,
-        rollNumber: user.rollNumber || "CH.SC.U4CSE4103",
+        college: user.college || "Not set",
+        branch: user.branch || "Not set",
+        semester: user.semester || 1,
+        rollNumber: user.rollNumber || "Not set",
+        cgpa: user.cgpa ?? null,
+        sgpaHistory: user.sgpaHistory || [],
         targetAttendancePercentage: user.targetAttendancePercentage || 75,
         notificationPreferences: {
           webPush: user.notificationPreferences?.webPush ?? true,

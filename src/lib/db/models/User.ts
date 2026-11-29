@@ -8,6 +8,8 @@ export interface IUser extends Document {
   branch?: string;
   semester?: number;
   rollNumber?: string;
+  cgpa?: number;
+  sgpaHistory?: { semester: number; sgpa: number }[];
   targetAttendancePercentage: number;
   notificationPreferences: {
     webPush: boolean;
@@ -78,6 +80,17 @@ const UserSchema = new Schema<IUser>(
       default: "",
       trim: true,
     },
+    cgpa: {
+      type: Number,
+      min: 0,
+      max: 10,
+    },
+    sgpaHistory: [
+      {
+        semester: { type: Number, min: 1, max: 12, required: true },
+        sgpa: { type: Number, min: 0, max: 10, required: true },
+      },
+    ],
     targetAttendancePercentage: {
       type: Number,
       default: 75,

@@ -88,9 +88,15 @@ async function buildLiveAcademicContext(userObjectId: mongoose.Types.ObjectId, u
       ? uploadedDocs.map((d: any) => `${d.filename} (${d.fileType})`).join(", ")
       : "None";
 
+    const cgpaText = userDoc?.cgpa !== undefined && userDoc?.cgpa !== null ? `${userDoc.cgpa}` : "Not set";
+    const sgpaText =
+      Array.isArray(userDoc?.sgpaHistory) && userDoc.sgpaHistory.length > 0
+        ? userDoc.sgpaHistory.map((s: any) => `Sem ${s.semester}: ${s.sgpa}`).join(", ")
+        : "Not set";
+
     return `
 === LIVE VERIFIED ACADEMIC SNAPSHOT (Current Time: ${nowLabel}) ===
-Profile: Name=${userDoc?.name || "Student"}, Email=${userDoc?.email || ""}, College=${userDoc?.college || "Not set"}, Branch=${userDoc?.branch || "Not set"}, Semester=${userDoc?.semester || 1}, RollNo=${userDoc?.rollNumber || "Not set"}, TargetAttendance=${defaultTarget}%, TelegramLinked=${Boolean(userDoc?.telegramChatId)}
+Profile: Name=${userDoc?.name || "Student"}, Email=${userDoc?.email || ""}, College=${userDoc?.college || "Not set"}, Branch=${userDoc?.branch || "Not set"}, Semester=${userDoc?.semester || 1}, RollNo=${userDoc?.rollNumber || "Not set"}, CGPA=${cgpaText}, SGPA=[${sgpaText}], TargetAttendance=${defaultTarget}%, TelegramLinked=${Boolean(userDoc?.telegramChatId)}
 Overall Attendance: ${totalAtt}/${totalCond} (${overallPct}%) vs Target ${defaultTarget}%
 Subjects & Live Attendance (${subjects.length}):
 ${subjectLines.length > 0 ? subjectLines.join("\n") : "  - No subjects registered yet."}

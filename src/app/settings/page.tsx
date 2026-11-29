@@ -28,6 +28,8 @@ export default function SettingsPage() {
     branch: "",
     semester: 1,
     rollNumber: "",
+    cgpa: "" as string | number,
+    sgpaHistory: [] as { semester: number; sgpa: string | number }[],
     targetAttendancePercentage: 75,
     notificationPreferences: {
       webPush: true,
@@ -79,6 +81,8 @@ export default function SettingsPage() {
           branch: data.user.branch || "",
           semester: data.user.semester || 1,
           rollNumber: data.user.rollNumber || "",
+          cgpa: data.user.cgpa !== undefined && data.user.cgpa !== null ? data.user.cgpa : "",
+          sgpaHistory: Array.isArray(data.user.sgpaHistory) ? data.user.sgpaHistory : [],
           targetAttendancePercentage: data.user.targetAttendancePercentage || 75,
           notificationPreferences: {
             webPush: data.user.notificationPreferences?.webPush ?? true,
@@ -424,6 +428,80 @@ export default function SettingsPage() {
                   placeholder="e.g. 21CS042"
                   className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* Academic Grades: CGPA & Semester-wise SGPA */}
+          <div className="rounded-3xl border bg-card p-4 sm:p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-primary" />
+                <h2 className="font-bold text-sm text-foreground">Grades &amp; GPA (CGPA / SGPA)</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const valid = profile.sgpaHistory.filter(
+                    (x) => x.sgpa !== "" && !isNaN(Number(x.sgpa))
+                  );
+                  if (valid.length === 0) return;
+                  const avg = valid.reduce((sum, x) => sum + Number(x.sgpa), 0) / valid.length;
+                  setProfile({ ...profile, cgpa: Number(avg.toFixed(2)) });
+                }}
+                className="rounded-xl border bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors"
+              >
+                Auto-Calc CGPA from SGPAs
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div className="max-w-xs space-y-1.5">
+                <label className="font-semibold text-foreground">Overall CGPA (0.00 – 10.00)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={10}
+                  value={profile.cgpa}
+                  onChange={(e) => setProfile({ ...profile, cgpa: e.target.value })}
+                  placeholder="e.g. 8.75"
+                  className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="font-semibold text-foreground block">Semester-wise SGPA</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => {
+                    const entry = profile.sgpaHistory.find((s) => s.semester === sem);
+                    return (
+                      <div key={sem} className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground font-medium">Sem {sem}</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          max={10}
+                          value={entry ? entry.sgpa : ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const filtered = profile.sgpaHistory.filter((s) => s.semester !== sem);
+                            if (val !== "") {
+                              filtered.push({ semester: sem, sgpa: val });
+                            }
+                            setProfile({
+                              ...profile,
+                              sgpaHistory: filtered.sort((a, b) => a.semester - b.semester),
+                            });
+                          }}
+                          placeholder="—"
+                          className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

@@ -77,9 +77,32 @@ export default function DashboardPage() {
         {/* Top welcome banner */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary mb-2 border border-primary/20">
-              <Sparkles className="h-3 w-3" />
-              <span>Personal Student OS</span>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary border border-primary/20">
+                <Sparkles className="h-3 w-3" />
+                <span>Personal Student OS</span>
+              </div>
+              {user?.cgpa !== undefined && user?.cgpa !== null ? (
+                <Link
+                  href="/settings"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-500 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                >
+                  <span>CGPA: {Number(user.cgpa).toFixed(2)}</span>
+                  {Array.isArray(user.sgpaHistory) && user.sgpaHistory.length > 0 && (
+                    <span className="text-emerald-400/90">
+                      • Sem {user.sgpaHistory[user.sgpaHistory.length - 1].semester} SGPA:{" "}
+                      {Number(user.sgpaHistory[user.sgpaHistory.length - 1].sgpa).toFixed(2)}
+                    </span>
+                  )}
+                </Link>
+              ) : (
+                <Link
+                  href="/settings"
+                  className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground border transition-colors"
+                >
+                  + Add CGPA / SGPA
+                </Link>
+              )}
             </div>
             <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl">
               Welcome back, {user?.name || "Student"} 👋
