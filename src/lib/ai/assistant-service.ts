@@ -6,6 +6,110 @@ import { User } from "@/lib/db/models/User";
 import { AI_TOOLS_DEFINITIONS, executeAiTool } from "./tools";
 import mongoose from "mongoose";
 
+async function buildLiveAcademicContext(userObjectId: mongoose.Types.ObjectId, userDoc: any): Promise<string> {
+  try {
+    const [{ Subject }, { Attendance }, { Timetable }, { AcademicEvent }, { GateUserSettings }, { GateSubject }, { UploadedDocument }] =
+      await Promise.all([
+        import("@/lib/db/models/Subject"),
+        import("@/lib/db/models/Attendance"),
+        import("@/lib/db/models/Timetable"),
+        import("@/lib/db/models/AcademicEvent"),
+        import("@/lib/db/models/GateUserSettings"),
+        import("@/lib/db/models/GateSubject"),
+        import("@/lib/db/models/UploadedDocument"),
+      ]);
+
+    const [subjects, attendanceAgg, timetableSlots, events, gateSettings, gateSubjects, uploadedDocs] = await Promise.all([
+      Subject.find({ userId: userObjectId }).sort({ code: 1 }),
+      Attendance.aggregate([
+        { $match: { userId: userObjectId } },
+        { $group: { _id: { subjectId: "$subjectId", status: "$status" }, count: { $sum: 1 } } },
+      ]),
+      Timetable.find({ userId: userObjectId, isActive: true })
+        .populate("subjectId", "code name")
+        .sort({ dayOfWeek: 1, "timeSlot.startTime": 1 }),
+      AcademicEvent.find({ userId: userObjectId }).sort({ date: 1 }).limit(20),
+      GateUserSettings.findOne({ userId: userObjectId }),
+      GateSubject.find({ userId: userObjectId }).sort({ priorityOrder: 1 }),
+      UploadedDocument.find({ userId: userObjectId }).sort({ createdAt: -1 }).limit(3).select("filename fileType createdAt"),
+    ]);
+
+    const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const nowLabel = `${dayNames[istNow.getUTCDay()]}, ${istNow.toISOString().split("T")[0]} ${String(istNow.getUTCHours()).padStart(2, "0")}:${String(istNow.getUTCMinutes()).padStart(2, "0")} IST`;
+
+    const defaultTarget = userDoc?.targetAttendancePercentage || 75;
+    const countMap: Record<string, number> = {};
+    for (const row of attendanceAgg) {
+      if (row._id?.subjectId && row._id?.status) {
+        countMap[`${row._id.subjectId.toString()}_${row._id.status}`] = row.count;
+      }
+    }
+
+    let totalAtt = 0;
+    let totalCond = 0;
+    const subjectLines = subjects.map((sub: any) => {
+      const sid = sub._id.toString();
+      const att = countMap[`${sid}_Attended`] || 0;
+      const abs = countMap[`${sid}_Absent`] || 0;
+      const canc = countMap[`${sid}_Cancelled`] || 0;
+      const pend = countMap[`${sid}_Pending`] || 0;
+      const cond = att + abs;
+      totalAtt += att;
+      totalCond += cond;
+      const pct = cond > 0 ? ((att / cond) * 100).toFixed(2) : "N/A (0/0)";
+      const target = Math.max(defaultTarget, sub.minAttendanceThreshold || defaultTarget);
+      return `  - ${sub.code} (${sub.name}) | Credits: ${sub.credit || 3} | Faculty: ${sub.faculty || "Unassigned"} | Attended: ${att}/${cond} (${pct}%), Absent: ${abs}, Cancelled: ${canc}, Pending: ${pend}, Target: ${target}%`;
+    });
+
+    const overallPct = totalCond > 0 ? ((totalAtt / totalCond) * 100).toFixed(2) : "N/A (0/0)";
+
+    const ttByDay: Record<number, string[]> = {};
+    for (const slot of timetableSlots) {
+      const sub: any = slot.subjectId;
+      if (!sub) continue;
+      if (!ttByDay[slot.dayOfWeek]) ttByDay[slot.dayOfWeek] = [];
+      ttByDay[slot.dayOfWeek].push(`${slot.timeSlot?.startTime}-${slot.timeSlot?.endTime}: ${sub.code} (${sub.name}) [${slot.type}, Room: ${slot.room || "TBA"}]`);
+    }
+    const ttLines = Object.keys(ttByDay)
+      .sort((a, b) => Number(a) - Number(b))
+      .map((d) => `  - ${dayNames[Number(d)]}: ${ttByDay[Number(d)].join(" | ")}`);
+
+    const eventLines = events.map((e: any) => {
+      const d = new Date(e.date).toISOString().split("T")[0];
+      return `  - ${d}: ${e.title} (${e.type}${e.isHoliday ? ", HOLIDAY" : ""})`;
+    });
+
+    const gateSection =
+      gateSettings && (gateSettings.isConfigured || gateSubjects.length > 0)
+        ? `Exam Planner (${gateSettings.examLabel || "Exam"}):
+  - Study Style: ${gateSettings.studyStyle || "topics"} | Daily Target: ${gateSettings.dailyStudyHours}h/day (${gateSettings.studyDaysPerWeek} days/week) | Exam Date: ${gateSettings.gateExamDate ? new Date(gateSettings.gateExamDate).toISOString().split("T")[0] : "TBA"} | Phase 1 Deadline: ${gateSettings.phase1Deadline ? new Date(gateSettings.phase1Deadline).toISOString().split("T")[0] : "TBA"}
+  - Subjects (${gateSubjects.length}): ${gateSubjects.map((g: any) => `${g.code}(rem:${g.remainingVideos}, comp:${g.completedVideos}, ${g.priority})`).join(", ") || "None added yet"}`
+        : `Exam Planner: Not configured yet by user.`;
+
+    const docsSection = uploadedDocs.length > 0
+      ? uploadedDocs.map((d: any) => `${d.filename} (${d.fileType})`).join(", ")
+      : "None";
+
+    return `
+=== LIVE VERIFIED ACADEMIC SNAPSHOT (Current Time: ${nowLabel}) ===
+Profile: Name=${userDoc?.name || "Student"}, Email=${userDoc?.email || ""}, College=${userDoc?.college || "Not set"}, Branch=${userDoc?.branch || "Not set"}, Semester=${userDoc?.semester || 1}, RollNo=${userDoc?.rollNumber || "Not set"}, TargetAttendance=${defaultTarget}%, TelegramLinked=${Boolean(userDoc?.telegramChatId)}
+Overall Attendance: ${totalAtt}/${totalCond} (${overallPct}%) vs Target ${defaultTarget}%
+Subjects & Live Attendance (${subjects.length}):
+${subjectLines.length > 0 ? subjectLines.join("\n") : "  - No subjects registered yet."}
+Weekly Timetable:
+${ttLines.length > 0 ? ttLines.join("\n") : "  - No timetable slots configured yet."}
+Academic Calendar Events (${events.length}):
+${eventLines.length > 0 ? eventLines.join("\n") : "  - No calendar events."}
+${gateSection}
+Uploaded PDFs: ${docsSection}
+=== END OF LIVE SNAPSHOT ===`;
+  } catch (err) {
+    console.warn("Failed to build live academic context:", err);
+    return "";
+  }
+}
+
 export interface ChatResponse {
   conversationId: string;
   response: string;
@@ -65,15 +169,19 @@ export async function processUserMessage(params: {
       const client = new OpenAI({
         apiKey,
         baseURL,
-        timeout: 15000,
+        timeout: 25000,
         maxRetries: 1,
       });
+
+      const liveContext = await buildLiveAcademicContext(userObjectId, userDoc);
 
       // Build context messages from history (last 10 turns)
       const systemPrompt = `
 You are the personal AI Academic Management Assistant built exclusively for ${studentName}.
 You serve as their private, dedicated student advisor, study planner, and attendance operating system across both the website and Telegram.
 You have complete access to ${studentName}'s personal student profile, enrolled subjects, timetable schedules, attendance records, bunk targets, exams, and calendar events.
+
+${liveContext}
 
 CRITICAL RULES:
 1. Always call the appropriate tool to fetch verified, authenticated live data from ${studentName}'s MongoDB records.
