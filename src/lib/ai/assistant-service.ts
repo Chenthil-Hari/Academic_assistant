@@ -94,6 +94,7 @@ CRITICAL RULES:
 6. ATTENDANCE & BUNKS:
    - For current subject-by-subject attendance percentages, call get_subject_attendance.
    - If ${studentName} asks "Can I miss/bunk a class?", "How many classes can I bunk?", or "How many classes must I attend?", call calculate_bunk_and_targets.
+   - If ${studentName} asks what happens if they take leave / miss classes on a specific date or weekday (e.g. "If I take leave on Dec 31, what will my attendance become?"), call simulate_leave_impact with dateOrDay.
    - If asked about end-of-semester attendance projections or maximum achievable %, call predict_semester_attendance.
    - If asked about attendance on a specific date (e.g. yesterday, last week) or recent attendance records, call get_attendance_history_or_records.
 7. ACADEMIC CALENDAR & HOLIDAYS:
@@ -142,8 +143,8 @@ CRITICAL RULES:
         }
       }
 
-      // Initial call with tools
-      const firstResponse = await client.chat.completions.create({
+      // Multi-turn tool-calling loop (up to 4 rounds)
+      let currentResponse = await client.chat.completions.create({
         model: modelName,
         messages: chatMessages,
         tools: AI_TOOLS_DEFINITIONS,
@@ -151,18 +152,21 @@ CRITICAL RULES:
         temperature: 0.2,
       });
 
-      const responseMessage = firstResponse.choices[0]?.message;
-
-      // Handle tool calls if any
-      if (responseMessage.tool_calls && responseMessage.tool_calls.length > 0) {
+      let round = 0;
+      while (
+        round < 4 &&
+        currentResponse.choices[0]?.message?.tool_calls &&
+        currentResponse.choices[0].message.tool_calls.length > 0
+      ) {
+        const responseMessage = currentResponse.choices[0].message;
         chatMessages.push(responseMessage);
 
-        for (const toolCall of responseMessage.tool_calls) {
+        for (const toolCall of responseMessage.tool_calls!) {
           toolCallsMade.push(toolCall.function.name);
           let toolArgs = {};
           try {
-            toolArgs = JSON.parse(toolCall.function.arguments);
-          } catch (e) {
+            toolArgs = JSON.parse(toolCall.function.arguments || "{}");
+          } catch {
             toolArgs = {};
           }
 
@@ -175,16 +179,21 @@ CRITICAL RULES:
           });
         }
 
-        // Get final synthesized answer
-        const secondResponse = await client.chat.completions.create({
+        round++;
+        currentResponse = await client.chat.completions.create({
           model: modelName,
           messages: chatMessages,
+          ...(round < 3 ? { tools: AI_TOOLS_DEFINITIONS, tool_choice: "auto" as const } : {}),
           temperature: 0.2,
         });
+      }
 
-        assistantReply = secondResponse.choices[0]?.message?.content || "I have retrieved your academic data.";
+      const finalText = currentResponse.choices[0]?.message?.content?.trim();
+      if (finalText) {
+        assistantReply = finalText;
       } else {
-        assistantReply = responseMessage.content || "How can I assist you with your academics today?";
+        // Never return a generic "I have retrieved your academic data." placeholder
+        assistantReply = await runGroundedFallback(message, userId, toolCallsMade, studentName);
       }
     } catch (openaiErr) {
       console.warn("OpenAI API call failed, using deterministic grounded fallback:", openaiErr);
@@ -483,6 +492,41 @@ ${data.nextEvent ? `📌 **Next Academic Event:** **${data.nextEvent.title}** on
       .join("\n\n");
 
     return `📚 **Your Registered Subjects (${data.totalSubjects} subjects, ${data.totalCredits} total credits):**\n\n${list}`;
+  }
+
+  // 3.5 Leave / Absence Impact Simulation (e.g. "if I take leave on 31st Dec 2026...")
+  if (
+    (lower.includes("leave") || lower.includes("absent") || lower.includes("skip") || lower.includes("miss")) &&
+    (lower.includes("attendance") || lower.includes("percentage") || lower.includes("become") || lower.includes("impact") || lower.includes("drop") || /\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow/i.test(lower))
+  ) {
+    // Extract date phrase or weekday
+    const dateMatch = message.match(/\b(\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)(?:\s+\d{4})?|\d{4}-\d{2}-\d{2}|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+    const dateOrDay = dateMatch ? dateMatch[0] : "tomorrow";
+
+    toolCalls.push("simulate_leave_impact");
+    const sim = await executeAiTool("simulate_leave_impact", { dateOrDay }, userId);
+
+    if (sim.isHoliday) {
+      return `🎉 **${sim.date} (${sim.dayOfWeek}) is a Holiday (${sim.holidayTitle})!**\n\nNo classes will be conducted on that day, so taking leave will **not** reduce your attendance.`;
+    }
+
+    if (!sim.affectedSubjects || sim.affectedSubjects.length === 0) {
+      return `📅 **Leave Impact on ${sim.date} (${sim.dayOfWeek})**\n\nYou have **no classes scheduled** on ${sim.dayOfWeek}, so your attendance will remain unchanged at **${sim.overallCurrent?.percentage ?? 100}%**.`;
+    }
+
+    const rows = sim.affectedSubjects
+      .map(
+        (s: any) =>
+          `• **${s.code}** (${s.name}) — *${s.periodsOnDay} period(s)* (${s.timeSlots.join(", ")})\n` +
+          `  Current: **${s.currentPercentage}%** (${s.currentAttended}/${s.currentConducted}) → After Leave: **${s.projectedPercentage}%** (${s.projectedAttended}/${s.projectedConducted}) | Drop: **-${s.percentageDrop}%** [${s.statusAfterLeave} vs ${s.targetPercentage}% target]`
+      )
+      .join("\n\n");
+
+    return `📊 **Attendance Impact if You Take Leave on ${sim.date} (${sim.dayOfWeek})**\n\n` +
+      `• **Classes Missed:** **${sim.totalPeriodsMissed} period(s)**\n` +
+      `• **Overall Attendance:** **${sim.overallCurrent.percentage}%** (${sim.overallCurrent.attended}/${sim.overallCurrent.conducted}) → **${sim.overallAfterLeave.percentage}%** (${sim.overallAfterLeave.attended}/${sim.overallAfterLeave.conducted}) (**-${sim.overallAfterLeave.drop}%**)\n\n` +
+      `**Affected Subjects:**\n${rows}\n\n` +
+      `*(Calculated assuming no other absences between today and ${sim.date}.)*`;
   }
 
   // 4. Specific Day / Tomorrow / Yesterday Schedule

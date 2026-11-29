@@ -186,6 +186,23 @@ export const AI_TOOLS_DEFINITIONS = [
   {
     type: "function" as const,
     function: {
+      name: "simulate_leave_impact",
+      description: "Simulate taking leave (being absent for all scheduled classes) on a specific date or day of the week (e.g. '2026-12-31', '31st December 2026', 'Thursday', 'tomorrow'). Returns the exact subjects scheduled on that day, whether it is a holiday, and each affected subject's + overall attendance percentage before and after taking leave.",
+      parameters: {
+        type: "object",
+        properties: {
+          dateOrDay: {
+            type: "string",
+            description: "The date or day of the week to simulate leave for, e.g. '2026-12-31', '31st December 2026', 'Thursday', 'tomorrow'.",
+          },
+        },
+        required: ["dateOrDay"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
       name: "get_uploaded_document_details",
       description: "Retrieve details and raw text extracted from the user's uploaded academic PDFs (timetables, academic calendars, syllabus), including filenames, detected subjects, and schedule content.",
       parameters: {
@@ -977,7 +994,7 @@ export async function executeAiTool(
           absent,
           cancelled,
           pending,
-          targetPercentage: sub.minAttendanceThreshold || defaultTarget,
+          targetPercentage: Math.max(defaultTarget, sub.minAttendanceThreshold || defaultTarget),
         });
       });
 
@@ -1279,7 +1296,7 @@ export async function executeAiTool(
           absent,
           cancelled,
           pending,
-          targetPercentage: sub.minAttendanceThreshold || defaultTarget,
+          targetPercentage: Math.max(defaultTarget, sub.minAttendanceThreshold || defaultTarget),
         });
       });
 
@@ -1324,6 +1341,163 @@ export async function executeAiTool(
       }
 
       return predictions;
+    }
+
+    case "simulate_leave_impact": {
+      const rawInput = String(args?.dateOrDay || "").trim();
+      const istOffset = 5.5 * 60 * 60 * 1000;
+      const nowIst = new Date(Date.now() + istOffset);
+      let targetDate = new Date(nowIst);
+
+      const lowerInput = rawInput.toLowerCase();
+      const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+      const matchedDayIdx = dayNames.findIndex((d) => lowerInput === d || lowerInput === d.slice(0, 3));
+
+      if (lowerInput === "tomorrow") {
+        targetDate.setUTCDate(targetDate.getUTCDate() + 1);
+      } else if (lowerInput === "today" || !rawInput) {
+        // keep today
+      } else if (matchedDayIdx !== -1) {
+        const diff = (matchedDayIdx - targetDate.getUTCDay() + 7) % 7 || 7;
+        targetDate.setUTCDate(targetDate.getUTCDate() + diff);
+      } else {
+        const cleaned = rawInput
+          .replace(/(\d+)(st|nd|rd|th)\b/gi, "$1")
+          .replace(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, "")
+          .replace(/which is/gi, "")
+          .trim();
+        const parsed = new Date(cleaned);
+        if (!isNaN(parsed.getTime())) {
+          targetDate = parsed;
+        }
+      }
+
+      const dayOfWeek = targetDate.getUTCDay();
+      const dayLabel = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dayOfWeek];
+      const dateStr = targetDate.toISOString().split("T")[0];
+
+      const startOfDay = new Date(dateStr + "T00:00:00.000Z");
+      const endOfDay = new Date(dateStr + "T23:59:59.999Z");
+      const holiday = await AcademicEvent.findOne({
+        userId: userObjectId,
+        isHoliday: true,
+        date: { $lte: endOfDay },
+        $or: [{ endDate: { $gte: startOfDay } }, { endDate: { $exists: false } }, { endDate: null }],
+      });
+
+      if (holiday) {
+        return {
+          date: dateStr,
+          dayOfWeek: dayLabel,
+          isHoliday: true,
+          holidayTitle: holiday.title,
+          message: `${dateStr} (${dayLabel}) is marked as a holiday (${holiday.title}). No classes will be conducted, so your attendance will not drop.`,
+          affectedSubjects: [],
+        };
+      }
+
+      const [slots, userDoc, subjects, attendanceAgg] = await Promise.all([
+        Timetable.find({ userId: userObjectId, dayOfWeek, isActive: true })
+          .populate("subjectId", "name code color minAttendanceThreshold")
+          .sort({ "timeSlot.startTime": 1 }),
+        User.findById(userObjectId).select("targetAttendancePercentage"),
+        Subject.find({ userId: userObjectId }).sort({ code: 1 }),
+        Attendance.aggregate([
+          { $match: { userId: userObjectId } },
+          {
+            $group: {
+              _id: { subjectId: "$subjectId", status: "$status" },
+              count: { $sum: 1 },
+            },
+          },
+        ]),
+      ]);
+
+      const defaultTarget = userDoc?.targetAttendancePercentage || 75;
+      const countMap: Record<string, number> = {};
+      for (const row of attendanceAgg) {
+        if (row._id?.subjectId && row._id?.status) {
+          countMap[`${row._id.subjectId.toString()}_${row._id.status}`] = row.count;
+        }
+      }
+
+      const periodsBySubject: Record<string, { subject: any; periods: number; times: string[] }> = {};
+      for (const s of slots) {
+        const sub: any = s.subjectId;
+        if (!sub || !sub._id) continue;
+        const sid = sub._id.toString();
+        if (!periodsBySubject[sid]) {
+          periodsBySubject[sid] = { subject: sub, periods: 0, times: [] };
+        }
+        periodsBySubject[sid].periods += 1;
+        periodsBySubject[sid].times.push(`${s.timeSlot?.startTime || ""}-${s.timeSlot?.endTime || ""}`);
+      }
+
+      let totalAttended = 0;
+      let totalConducted = 0;
+      for (const sub of subjects) {
+        const sid = sub._id.toString();
+        const att = countMap[`${sid}_Attended`] || 0;
+        const abs = countMap[`${sid}_Absent`] || 0;
+        totalAttended += att;
+        totalConducted += att + abs;
+      }
+
+      const affectedSubjects = Object.values(periodsBySubject).map(({ subject, periods, times }) => {
+        const sid = subject._id.toString();
+        const att = countMap[`${sid}_Attended`] || 0;
+        const abs = countMap[`${sid}_Absent`] || 0;
+        const cond = att + abs;
+        const targetPct = Math.max(defaultTarget, subject.minAttendanceThreshold || defaultTarget);
+        const currentPct = cond > 0 ? Number(((att / cond) * 100).toFixed(2)) : 100;
+        const projectedCond = cond + periods;
+        const projectedPct = projectedCond > 0 ? Number(((att / projectedCond) * 100).toFixed(2)) : 0;
+        const drop = Number((currentPct - projectedPct).toFixed(2));
+        const statusAfterLeave =
+          projectedPct >= targetPct ? "Safe" : projectedPct >= targetPct - 5 ? "Warning" : "Critical";
+
+        return {
+          code: subject.code,
+          name: subject.name,
+          periodsOnDay: periods,
+          timeSlots: times,
+          currentAttended: att,
+          currentConducted: cond,
+          currentPercentage: currentPct,
+          projectedAttended: att,
+          projectedConducted: projectedCond,
+          projectedPercentage: projectedPct,
+          percentageDrop: drop,
+          targetPercentage: targetPct,
+          statusAfterLeave,
+        };
+      });
+
+      const totalPeriodsMissed = affectedSubjects.reduce((sum, s) => sum + s.periodsOnDay, 0);
+      const overallCurrentPct = totalConducted > 0 ? Number(((totalAttended / totalConducted) * 100).toFixed(2)) : 100;
+      const overallProjectedCond = totalConducted + totalPeriodsMissed;
+      const overallProjectedPct =
+        overallProjectedCond > 0 ? Number(((totalAttended / overallProjectedCond) * 100).toFixed(2)) : 0;
+
+      return {
+        date: dateStr,
+        dayOfWeek: dayLabel,
+        isHoliday: false,
+        totalPeriodsMissed,
+        targetPercentage: defaultTarget,
+        overallCurrent: {
+          attended: totalAttended,
+          conducted: totalConducted,
+          percentage: overallCurrentPct,
+        },
+        overallAfterLeave: {
+          attended: totalAttended,
+          conducted: overallProjectedCond,
+          percentage: overallProjectedPct,
+          drop: Number((overallCurrentPct - overallProjectedPct).toFixed(2)),
+        },
+        affectedSubjects,
+      };
     }
 
     case "get_uploaded_document_details": {
