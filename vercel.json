@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/gate-daily?mode=evening",
       "schedule": "00 16 * * *"
+    },
+    {
+      "path": "/api/cron/weekly-digest",
+      "schedule": "30 13 * * 0"
     }
   ]
 }

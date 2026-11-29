@@ -290,20 +290,69 @@ Here are some questions you can ask me anytime:
 • "When is the next holiday?"
 • "Show my weekly timetable"
 
-🎯 *GATE 2027 Commands:*
-• \`/gate\` - Full GATE 2027 workload & deadline status
-• \`/today\` - Today's 10-hour study timetable
-• \`/motivate\` - Fresh GATE preparation motivation & mindset tip
-• \`/gatelog 10\` - Log 10 hours of study immediately
-• \`/reschedule 2\` - Reschedule 2 missed hours automatically
+⚡ *Quick Attendance Commands:*
+• \`/att\` - Instant subject-wise attendance summary
+• \`/bunk\` - Exact bunk margins & recovery targets per subject
+
+🎯 *Exam Planner Commands:*
+• \`/gate\` - Full exam workload & deadline status
+• \`/today\` - Today's study timetable
+• \`/motivate\` - Fresh preparation motivation & mindset tip
+• \`/gatelog 10\` - Log study hours immediately
+• \`/reschedule 2\` - Reschedule missed hours automatically
 
 Just send your question in plain English and I'll look up your live records immediately!`;
       await sendTelegramAlert(chatId, helpMsg);
       return NextResponse.json({ ok: true });
     }
 
-    // Fast-path GATE commands
+    // Fast-path Attendance & Exam Planner commands
     const lower = text.toLowerCase().trim();
+    if (lower === "/att" || lower === "/attendance") {
+      const { executeAiTool } = await import("@/lib/ai/tools");
+      const data = await executeAiTool("get_subject_attendance", {}, user._id.toString());
+      const overall = data.overall || {};
+      const subjectsList = (data.subjects || [])
+        .map((s: any) => {
+          const icon = s.conducted === 0 ? "⚪" : s.status === "Safe" ? "🟢" : s.status === "Warning" ? "🟡" : "🔴";
+          const pctStr = s.conducted === 0 ? "0/0 (N/A)" : `**${s.percentage}%** (${s.attended}/${s.conducted})`;
+          return `${icon} *${s.subjectCode}* — ${pctStr}`;
+        })
+        .join("\n") || "No subjects registered yet.";
+
+      const msg =
+        `📊 *Live Attendance Summary*\n━━━━━━━━━━━━━━━━━━━━\n` +
+        `• *Overall:* **${overall.overallPercentage ?? 0}%** (${overall.totalAttended ?? 0}/${overall.totalConducted ?? 0} conducted)\n` +
+        `• *Target:* ${data.targetPercentage ?? 75}% | *Status:* ${overall.status || "N/A"}\n\n` +
+        `*Subject-wise Breakdown:*\n${subjectsList}\n\n` +
+        `👉 Use \`/bunk\` to check safe bunk margins.`;
+      await sendTelegramAlert(chatId, msg);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (lower === "/bunk" || lower === "/bunks") {
+      const { executeAiTool } = await import("@/lib/ai/tools");
+      const data = await executeAiTool("calculate_bunk_and_targets", {}, user._id.toString());
+      const list = (data.subjects || [])
+        .map((s: any) => {
+          if (s.conducted === 0) return `⚪ *${s.subjectCode}*: No classes conducted yet`;
+          if (s.maxClassesCanMiss > 0) {
+            return `🟢 *${s.subjectCode}* (${s.percentage}%): Can safely miss **${s.maxClassesCanMiss}** class(es)`;
+          }
+          if (s.classesNeededForTarget > 0) {
+            return `🔴 *${s.subjectCode}* (${s.percentage}%): Must attend **${s.classesNeededForTarget}** consecutive class(es) to reach ${s.targetPercentage}%`;
+          }
+          return `🟡 *${s.subjectCode}* (${s.percentage}%): Right on ${s.targetPercentage}% target (0 buffer)`;
+        })
+        .join("\n") || "No subjects registered yet.";
+
+      const msg =
+        `🧮 *Bunk & Recovery Calculator*\n━━━━━━━━━━━━━━━━━━━━\n` +
+        `*Target Threshold:* ${data.targetPercentage ?? 75}%\n\n${list}`;
+      await sendTelegramAlert(chatId, msg);
+      return NextResponse.json({ ok: true });
+    }
+
     if (lower === "/gate" || lower === "/gatestatus") {
       const { executeAiTool } = await import("@/lib/ai/tools");
       const data = await executeAiTool("get_gate_workload_and_deadline_status", {}, user._id.toString());
