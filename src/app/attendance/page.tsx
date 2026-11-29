@@ -46,6 +46,7 @@ export default function AttendancePage() {
   const [showAddRecordModal, setShowAddRecordModal] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [editRecord, setEditRecord] = useState<any>(null);
+  const [editSubject, setEditSubject] = useState<any>(null);
 
   // Bunk Simulator state
   const [simFutureConducted, setSimFutureConducted] = useState(0);
@@ -124,6 +125,33 @@ export default function AttendancePage() {
       }
     } catch (err) {
       alert("Error creating subject.");
+    }
+  };
+
+  const handleUpdateSubject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSubject) return;
+    try {
+      const res = await fetch(`/api/subjects/${editSubject._id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: editSubject.code,
+          name: editSubject.name,
+          credit: Number(editSubject.credit),
+          faculty: editSubject.faculty || "",
+          minAttendanceThreshold: Number(editSubject.minAttendanceThreshold),
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setEditSubject(null);
+        loadData();
+      } else {
+        alert(data.message || "Failed to update subject.");
+      }
+    } catch (err) {
+      alert("Error updating subject.");
     }
   };
 
@@ -438,14 +466,33 @@ export default function AttendancePage() {
                       </span>
                     )}
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span className="text-[11px] text-muted-foreground">
-                        Cancelled: {sub.cancelled}
+                        {subjects.find((s) => s._id === sub.subjectId)?.credit ?? 3} Cr • Canc: {sub.cancelled}
                       </span>
+                      <button
+                        onClick={() => {
+                          const full = subjects.find((s) => s._id === sub.subjectId);
+                          setEditSubject({
+                            _id: sub.subjectId,
+                            code: full?.code || sub.subjectCode,
+                            name: full?.name || sub.subjectName,
+                            credit: full?.credit ?? 3,
+                            faculty: full?.faculty || "",
+                            minAttendanceThreshold: full?.minAttendanceThreshold ?? sub.targetPercentage ?? 75,
+                          });
+                        }}
+                        className="p-1 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                        title="Edit subject & credits"
+                        aria-label={`Edit ${sub.subjectCode}`}
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         onClick={() => handleDeleteSubject(sub.subjectId, sub.subjectCode)}
                         className="p-1 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                         title="Delete subject"
+                        aria-label={`Delete ${sub.subjectCode}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1086,8 +1133,8 @@ export default function AttendancePage() {
                     <label className="font-semibold text-foreground">Credits</label>
                     <input
                       type="number"
-                      min={1}
-                      max={8}
+                      min={0}
+                      max={12}
                       value={newSubject.credit}
                       onChange={(e) => setNewSubject({ ...newSubject, credit: Number(e.target.value) })}
                       className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
@@ -1120,6 +1167,105 @@ export default function AttendancePage() {
                     className="rounded-xl bg-primary px-4 py-2 text-primary-foreground font-semibold"
                   >
                     Create Subject
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Subject Modal (Code, Name, Credits, Faculty, Threshold) */}
+        {editSubject && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-3xl border bg-card p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b">
+                <h3 className="font-bold text-base text-foreground">Edit Subject &amp; Credits</h3>
+                <button
+                  onClick={() => setEditSubject(null)}
+                  aria-label="Close edit subject modal"
+                  className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleUpdateSubject} className="space-y-4 text-xs">
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-foreground">Subject Code *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editSubject.code}
+                    onChange={(e) => setEditSubject({ ...editSubject, code: e.target.value.toUpperCase() })}
+                    className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-foreground">Subject Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editSubject.name}
+                    onChange={(e) => setEditSubject({ ...editSubject, name: e.target.value })}
+                    className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 xs:grid-cols-2 gap-3 sm:gap-4">
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">Credits (1, 2, 3, 4, 5...)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={12}
+                      required
+                      value={editSubject.credit}
+                      onChange={(e) => setEditSubject({ ...editSubject, credit: Number(e.target.value) })}
+                      className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">Min Threshold %</label>
+                    <input
+                      type="number"
+                      min={50}
+                      max={100}
+                      required
+                      value={editSubject.minAttendanceThreshold}
+                      onChange={(e) =>
+                        setEditSubject({ ...editSubject, minAttendanceThreshold: Number(e.target.value) })
+                      }
+                      className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-foreground">Faculty (Optional)</label>
+                  <input
+                    type="text"
+                    value={editSubject.faculty || ""}
+                    onChange={(e) => setEditSubject({ ...editSubject, faculty: e.target.value })}
+                    placeholder="e.g. Dr. Ramesh"
+                    className="w-full rounded-xl border bg-background px-3 py-2 text-foreground focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditSubject(null)}
+                    className="rounded-xl border px-4 py-2 text-foreground hover:bg-muted font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-primary px-4 py-2 text-primary-foreground font-semibold"
+                  >
+                    Save Changes
                   </button>
                 </div>
               </form>
