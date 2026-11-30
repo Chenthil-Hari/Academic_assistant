@@ -254,23 +254,24 @@ export async function POST(req: NextRequest) {
 
     // Handle /start command
     if (text === "/start") {
-      const welcomeMsg = `👋 *Academic AI Assistant*
+      const welcomeMsg = `🤖 *J.A.R.V.I.S. • Academic Operating System*
 
-Hello *${user.name || "Student"}*! 🎓
+At your service, *${user.name || "Student"}*. 🎓
 
-I am your personal Academic AI Assistant on Telegram, connected directly to your website account at [hari07.tech](https://hari07.tech).
+I am your personal J.A.R.V.I.S. assistant on Telegram, synced live with [hari07.tech](https://hari07.tech).
 
-You can ask me any question about yourself, your academics, and your website records:
-• 👤 *Profile & Info*: "What is my roll number?", "Which college & branch am I in?", "Show all my details"
-• 📊 *Attendance & Bunks*: "What is my overall attendance?", "Can I bunk Distributed Systems?", "How many classes can I miss?"
-• 📅 *Timetable & Schedule*: "What class do I have now?", "What is my schedule today?", "What classes do I have tomorrow?", "Show my weekly timetable"
-• 📚 *Subjects & Credits*: "List all my enrolled subjects", "What are my credits and faculty?"
-• 🎉 *Exams & Holidays*: "When is Pongal holiday?", "When are upcoming exams?"
-• 🎯 *GATE 2027 Planner*: "What should I study today for GATE?", "Am I on track for Dec 31?", "Which subject is falling behind?", "Show my PYQ stats"
-• 📑 *Uploaded PDFs*: "What was extracted from my timetable PDF?"
-• ⚡ *Check-in*: You will receive 1-tap check-in buttons here after classes!
+*Speak to me naturally or use instant commands:*
+• \`/brief\` — Executive daily briefing (classes, attendance risks, CGPA & upcoming events)
+• \`/att\` — Live overall & subject-wise attendance
+• \`/bunk\` — Exact bunk margins & recovery targets
+• \`/gate\` — Exam planner workload & countdown
+• *Commands in plain English:*
+  – *"If I take leave on 31st Dec, what will my attendance become?"*
+  – *"Update my Sem 5 SGPA to 8.9 and CGPA to 8.75"*
+  – *"Set Distributed Systems credits to 4"*
+  – *"Log 3 hours of DBMS study"*
 
-Go ahead and ask me anything!`;
+How may I assist you today?`;
       await sendTelegramAlert(chatId, welcomeMsg);
       return NextResponse.json({ ok: true });
     }
@@ -308,6 +309,41 @@ Just send your question in plain English and I'll look up your live records imme
 
     // Fast-path Attendance & Exam Planner commands
     const lower = text.toLowerCase().trim();
+    if (lower === "/brief" || lower === "/jarvis") {
+      const { executeAiTool } = await import("@/lib/ai/tools");
+      const b = await executeAiTool("get_jarvis_daily_briefing", {}, user._id.toString());
+      const att = b.overallAttendance || {};
+      const riskText =
+        b.atRiskSubjects && b.atRiskSubjects.length > 0
+          ? b.atRiskSubjects
+              .map((s: any) => `• *${s.code}* (${s.percentage}% — attend *${s.classesNeeded}* more)`)
+              .join("\n")
+          : "✅ All active subjects are safely above your target.";
+      const todayClasses = b.todaySchedule?.classes || [];
+      const gpaLine =
+        b.profile?.cgpa !== null && b.profile?.cgpa !== undefined
+          ? `• *CGPA:* **${b.profile.cgpa}**\n`
+          : "";
+      const eventsLine =
+        b.upcomingEvents && b.upcomingEvents.length > 0
+          ? b.upcomingEvents
+              .slice(0, 3)
+              .map((e: any) => `• *${e.date}*: ${e.title} (${e.type})`)
+              .join("\n")
+          : "• No upcoming events in the next 7 days.";
+
+      const msg =
+        `🤖 *J.A.R.V.I.S. Executive Briefing*\n━━━━━━━━━━━━━━━━━━━━\n` +
+        `At your service, *${user.name || "Student"}*.\n\n` +
+        `📊 *Attendance:* **${att.overallPercentage ?? 0}%** (${att.totalAttended ?? 0}/${att.totalConducted ?? 0}) vs *${b.targetPercentage ?? 75}% target*\n` +
+        `${gpaLine}` +
+        `📅 *Today's Classes:* ${todayClasses.length > 0 ? `${todayClasses.length} scheduled` : "None"}\n\n` +
+        `⚠️ *Attention Required:*\n${riskText}\n\n` +
+        `🗓️ *Next 7 Days:*\n${eventsLine}`;
+      await sendTelegramAlert(chatId, msg);
+      return NextResponse.json({ ok: true });
+    }
+
     if (lower === "/att" || lower === "/attendance") {
       const { executeAiTool } = await import("@/lib/ai/tools");
       const data = await executeAiTool("get_subject_attendance", {}, user._id.toString());

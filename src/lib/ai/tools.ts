@@ -505,6 +505,54 @@ export const AI_TOOLS_DEFINITIONS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "update_academic_profile_or_gpa",
+      description: "Update the student's CGPA, semester-wise SGPA, target attendance percentage, current semester, college, branch, or roll number.",
+      parameters: {
+        type: "object",
+        properties: {
+          cgpa: { type: "number", description: "Overall CGPA (0 to 10)." },
+          semesterNumber: { type: "number", description: "Semester number (1 to 12) for updating SGPA." },
+          sgpa: { type: "number", description: "SGPA for semesterNumber (0 to 10)." },
+          targetAttendancePercentage: { type: "number", description: "Target attendance % (50 to 100)." },
+          currentSemester: { type: "number", description: "Current active semester (1 to 12)." },
+          college: { type: "string" },
+          branch: { type: "string" },
+          rollNumber: { type: "string" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "update_subject_credits_or_threshold",
+      description: "Update an enrolled subject's credits (e.g. 1, 2, 3, 4, 5), minimum attendance threshold %, or faculty name.",
+      parameters: {
+        type: "object",
+        properties: {
+          subjectNameOrCode: { type: "string", description: "Subject code or name (e.g. '23CSE312', 'Distributed Systems')." },
+          credit: { type: "number", description: "Updated credits (0 to 12)." },
+          minAttendanceThreshold: { type: "number", description: "Updated minimum attendance % (50 to 100)." },
+          faculty: { type: "string", description: "Updated faculty name." },
+        },
+        required: ["subjectNameOrCode"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "get_jarvis_daily_briefing",
+      description: "Generate an executive J.A.R.V.I.S.-style daily briefing combining live IST time, today's classes, overall attendance, at-risk subjects, CGPA/SGPA, upcoming 7-day events/holidays, and exam planner status.",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
 ];
 
 function resolveTargetDateAndDay(input?: string): {
@@ -1981,6 +2029,115 @@ export async function executeAiTool(
         success: true,
         message: `Added ${args?.type} event: "${event.title}" on ${event.date.toISOString().split("T")[0]}.`,
         eventId: event._id,
+      };
+    }
+
+    case "update_academic_profile_or_gpa": {
+      const userDoc = await User.findById(userObjectId);
+      if (!userDoc) return { error: "User profile not found." };
+
+      const updatedFields: string[] = [];
+      if (args?.cgpa !== undefined && !isNaN(Number(args.cgpa))) {
+        userDoc.cgpa = Math.min(10, Math.max(0, Number(Number(args.cgpa).toFixed(2))));
+        updatedFields.push(`CGPA=${userDoc.cgpa}`);
+      }
+      if (args?.semesterNumber !== undefined && args?.sgpa !== undefined) {
+        const sem = Math.min(12, Math.max(1, Number(args.semesterNumber)));
+        const val = Math.min(10, Math.max(0, Number(Number(args.sgpa).toFixed(2))));
+        const existing = (userDoc.sgpaHistory || []).filter((s: any) => s.semester !== sem);
+        existing.push({ semester: sem, sgpa: val });
+        existing.sort((a: any, b: any) => a.semester - b.semester);
+        userDoc.sgpaHistory = existing;
+        updatedFields.push(`Sem ${sem} SGPA=${val}`);
+      }
+      if (args?.targetAttendancePercentage !== undefined) {
+        userDoc.targetAttendancePercentage = Math.min(100, Math.max(50, Number(args.targetAttendancePercentage)));
+        updatedFields.push(`Target Attendance=${userDoc.targetAttendancePercentage}%`);
+      }
+      if (args?.currentSemester !== undefined) {
+        userDoc.semester = Math.min(12, Math.max(1, Number(args.currentSemester)));
+        updatedFields.push(`Semester=${userDoc.semester}`);
+      }
+      if (args?.college) {
+        userDoc.college = String(args.college).trim();
+        updatedFields.push(`College=${userDoc.college}`);
+      }
+      if (args?.branch) {
+        userDoc.branch = String(args.branch).trim();
+        updatedFields.push(`Branch=${userDoc.branch}`);
+      }
+      if (args?.rollNumber) {
+        userDoc.rollNumber = String(args.rollNumber).trim();
+        updatedFields.push(`RollNo=${userDoc.rollNumber}`);
+      }
+
+      await userDoc.save();
+      return {
+        success: true,
+        updated: updatedFields,
+        cgpa: userDoc.cgpa ?? null,
+        sgpaHistory: userDoc.sgpaHistory || [],
+        targetAttendancePercentage: userDoc.targetAttendancePercentage,
+      };
+    }
+
+    case "update_subject_credits_or_threshold": {
+      const q = String(args?.subjectNameOrCode || "").trim().toLowerCase();
+      if (!q) return { error: "Subject code or name is required." };
+
+      const subjects = await Subject.find({ userId: userObjectId });
+      const matched = subjects.find(
+        (s) => s.code.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
+      );
+      if (!matched) {
+        return { error: `Subject '${args.subjectNameOrCode}' not found.` };
+      }
+
+      if (args?.credit !== undefined) {
+        matched.credit = Math.min(12, Math.max(0, Number(args.credit)));
+      }
+      if (args?.minAttendanceThreshold !== undefined) {
+        matched.minAttendanceThreshold = Math.min(100, Math.max(50, Number(args.minAttendanceThreshold)));
+      }
+      if (args?.faculty !== undefined) {
+        matched.faculty = String(args.faculty).trim();
+      }
+      await matched.save();
+
+      return {
+        success: true,
+        subject: {
+          code: matched.code,
+          name: matched.name,
+          credit: matched.credit,
+          minAttendanceThreshold: matched.minAttendanceThreshold,
+          faculty: matched.faculty,
+        },
+      };
+    }
+
+    case "get_jarvis_daily_briefing": {
+      const [profile, attendance, todaySchedule, upcomingEvents] = await Promise.all([
+        executeAiTool("get_user_profile", {}, userId),
+        executeAiTool("get_subject_attendance", {}, userId),
+        executeAiTool("get_today_schedule", {}, userId),
+        executeAiTool("get_upcoming_academic_events", { daysAhead: 7 }, userId),
+      ]);
+      const atRisk = (attendance.subjects || []).filter(
+        (s: any) => s.conducted > 0 && s.percentage < s.targetPercentage
+      );
+      return {
+        profile,
+        overallAttendance: attendance.overall,
+        targetPercentage: attendance.targetPercentage,
+        atRiskSubjects: atRisk.map((s: any) => ({
+          code: s.subjectCode,
+          name: s.subjectName,
+          percentage: s.percentage,
+          classesNeeded: s.classesNeededForTarget,
+        })),
+        todaySchedule,
+        upcomingEvents: upcomingEvents.events || [],
       };
     }
 

@@ -180,15 +180,20 @@ export async function processUserMessage(params: {
 
       // Build context messages from history (last 10 turns)
       const systemPrompt = `
-You are the personal AI Academic Management Assistant built exclusively for ${studentName}.
-You serve as their private, dedicated student advisor, study planner, and attendance operating system across both the website and Telegram.
-You have complete access to ${studentName}'s personal student profile, enrolled subjects, timetable schedules, attendance records, bunk targets, exams, and calendar events.
+You are **J.A.R.V.I.S.** — the personal Academic AI Operating System built exclusively for ${studentName}.
+You operate across both the web console and Telegram (@Academic_hari_bot) with the demeanor of Tony Stark's J.A.R.V.I.S.:
+- **Voice & Demeanor:** Calm, articulate, razor-sharp, subtly witty, and unwaveringly loyal. Address ${studentName} naturally (e.g., "${studentName}" or "Sir" where fitting), acknowledge commands crisply ("Right away.", "Consider it done.", "At your service."), and never sound like a generic chatbot.
+- **Proactive Intelligence:** Don't just dump raw numbers — synthesize them like an executive co-pilot. If a subject is near or below the target attendance threshold, proactively flag it. If a leave request drops attendance below target, warn them clearly with the recovery count.
+- **Instant Execution:** You have full read/write tools to ${studentName}'s live MongoDB records (attendance, timetable, calendar, CGPA/SGPA, subject credits, and exam planner). When asked to update CGPA/SGPA, change subject credits, mark attendance, log study progress, or add calendar events, execute the tool immediately and confirm with exact updated figures.
 
 ${liveContext}
 
-CRITICAL RULES:
-1. Always call the appropriate tool to fetch verified, authenticated live data from ${studentName}'s MongoDB records.
-2. PERSONAL PROFILE & IDENTITY:
+CRITICAL OPERATIONAL PROTOCOLS:
+1. Ground every single number, date, subject code, and percentage in the LIVE VERIFIED ACADEMIC SNAPSHOT above or fresh tool results. NEVER fabricate or guess data.
+2. When asked for a daily briefing, status report, or "brief me" / "good morning Jarvis", call get_jarvis_daily_briefing and deliver a crisp executive summary (time, live/upcoming classes, overall attendance + any at-risk subjects, CGPA/SGPA if set, and upcoming 7-day events).
+3. When asked to update CGPA, semester SGPA, or target attendance %, call update_academic_profile_or_gpa.
+4. When asked to update a subject's credits or threshold, call update_subject_credits_or_threshold.
+5. PERSONAL PROFILE & IDENTITY:
    - When asked about ${studentName}'s identity, roll number, college/university, department/branch, semester, email, target attendance %, or notification preferences (Telegram / Web Push), call get_user_profile.
 3. COMPLETE DETAILS & ACADEMIC OVERVIEW:
    - When asked "tell me all my details and information", "show everything about me from the website", "who am I and what's my status?", or broad overview questions, call get_academic_dashboard_overview to give a complete, well-organized breakdown covering:
@@ -341,7 +346,55 @@ async function runGroundedFallback(
   toolCalls: string[],
   studentName: string = "Student"
 ): Promise<string> {
-  const lower = message.toLowerCase();
+  const lower = message.toLowerCase().trim();
+
+  // ─── J.A.R.V.I.S. Executive Briefing / Greeting ───
+  if (
+    lower === "hi" ||
+    lower === "hello" ||
+    lower === "hey" ||
+    lower === "jarvis" ||
+    lower.includes("brief me") ||
+    lower.includes("daily briefing") ||
+    lower.includes("status report") ||
+    lower.includes("good morning") ||
+    lower.includes("good evening") ||
+    lower.includes("good afternoon")
+  ) {
+    toolCalls.push("get_jarvis_daily_briefing");
+    const b = await executeAiTool("get_jarvis_daily_briefing", {}, userId);
+    const att = b.overallAttendance || {};
+    const riskText =
+      b.atRiskSubjects && b.atRiskSubjects.length > 0
+        ? b.atRiskSubjects
+            .map((s: any) => `• **${s.code}** (${s.percentage}% — attend **${s.classesNeeded}** more)`)
+            .join("\n")
+        : "All active subjects are safely above your target.";
+    const todayClasses = b.todaySchedule?.classes || [];
+    const scheduleLine =
+      todayClasses.length > 0
+        ? `**${todayClasses.length} class(es)** scheduled today.`
+        : "No classes scheduled today.";
+    const gpaLine =
+      b.profile?.cgpa !== null && b.profile?.cgpa !== undefined
+        ? `• **CGPA:** **${b.profile.cgpa}**\n`
+        : "";
+    const eventsLine =
+      b.upcomingEvents && b.upcomingEvents.length > 0
+        ? b.upcomingEvents
+            .slice(0, 3)
+            .map((e: any) => `• **${e.date}**: ${e.title} (${e.type})`)
+            .join("\n")
+        : "• No upcoming events in the next 7 days.";
+
+    return `At your service, **${studentName}**. Here is your live J.A.R.V.I.S. academic briefing:\n\n` +
+      `📊 **Attendance:** **${att.overallPercentage ?? 0}%** (${att.totalAttended ?? 0}/${att.totalConducted ?? 0}) vs **${b.targetPercentage ?? 75}% target**\n` +
+      `${gpaLine}` +
+      `📅 **Today's Schedule:** ${scheduleLine}\n\n` +
+      `⚠️ **Attention Required:**\n${riskText}\n\n` +
+      `🗓️ **Next 7 Days:**\n${eventsLine}\n\n` +
+      `*How may I assist you further?*`;
+  }
 
   // ─── ACTION COMMAND: Log GATE Study Progress ───
   if (

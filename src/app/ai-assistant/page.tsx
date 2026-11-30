@@ -81,7 +81,7 @@ function AssistantChat() {
     {
       role: "assistant",
       content:
-        "👋 **Welcome to Academic AI Assistant!**\n\nI am your dedicated academic operating system. You can ask me **all details and information** related to you from the website:\n\n• 👤 **Profile & Identity**: Roll number, college, branch, semester, settings\n• 📚 **Academics**: Enrolled subjects, credits, faculty, weekly timetable\n• 📅 **Schedule**: Today's classes, live running class, tomorrow's schedule\n• 📊 **Attendance & Bunks**: Current percentages, bunk limits, semester predictions\n• 🎉 **Calendar**: Upcoming exams, assignment deadlines, and holidays\n• 📑 **Uploaded PDFs**: Timetable and calendar files\n\nAsk me anything or pick a quick prompt below!",
+        "🤖 **J.A.R.V.I.S. Online — Academic Operating System**\n\nAt your service. I have full live access to your profile, timetable, attendance, CGPA/SGPAs, credits, calendar, and exam planner. You can ask me anything or issue direct commands:\n\n• 📊 **Simulate & Analyze**: *\"If I take leave on 31st Dec, what will my attendance become?\"*\n• 🧮 **Grades & Credits**: *\"Update my Sem 5 SGPA to 8.9 and CGPA to 8.75\"* or *\"Set Distributed Systems credits to 4\"*\n• 📅 **Executive Briefing**: *\"Jarvis, brief me on today\"*\n• 🎯 **Study & Attendance Logs**: *\"Mark today attended\"* or *\"Log 3 hours of DBMS\"*\n\nHow may I assist you?",
     },
   ]);
   const [inputMessage, setInputMessage] = useState("");
@@ -304,7 +304,7 @@ function AssistantChat() {
             <div>
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <h2 className="font-extrabold text-xs sm:text-sm text-foreground">
-                  Academic Assistant
+                  J.A.R.V.I.S. Assistant
                 </h2>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] sm:text-[10px] font-bold text-emerald-500">
                   <ShieldCheck className="h-3 w-3" />
