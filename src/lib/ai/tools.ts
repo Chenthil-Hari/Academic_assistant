@@ -597,6 +597,21 @@ export const AI_TOOLS_DEFINITIONS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "send_whatsapp_message",
+      description: "Open WhatsApp directly to a contact or phone number with a pre-filled message ready to send (e.g. 'Send good night message to Mom on WhatsApp').",
+      parameters: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Contact name or phone number." },
+          message: { type: "string", description: "Message text to pre-fill." },
+        },
+        required: ["target", "message"],
+      },
+    },
+  },
 ];
 
 function resolveTargetDateAndDay(input?: string): {
@@ -2205,7 +2220,7 @@ export async function executeAiTool(
         success: true,
         deviceAction,
         fcmSent: fcmResult.sent,
-        fcmNote: fcmResult.reason || "Dispatched to Android device.",
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
         formattedTime: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
         label,
       };
@@ -2243,7 +2258,7 @@ export async function executeAiTool(
         success: true,
         deviceAction,
         fcmSent: fcmResult.sent,
-        fcmNote: fcmResult.reason || "Dispatched to Android device.",
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
         appName,
       };
     }
@@ -2263,8 +2278,31 @@ export async function executeAiTool(
         success: true,
         deviceAction,
         fcmSent: fcmResult.sent,
-        fcmNote: fcmResult.reason || "Dispatched to Android device.",
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
         target,
+      };
+    }
+
+    case "send_whatsapp_message": {
+      const target = String(args?.target || "").trim();
+      const messageText = String(args?.message || "").trim();
+      const deviceAction = {
+        action: "SEND_WHATSAPP",
+        target,
+        message: messageText,
+      };
+
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        target,
+        message: messageText,
       };
     }
 
