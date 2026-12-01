@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
     // Optional Priority 2: Deepgram Aura-2 (if DEEPGRAM_API_KEY is set, $200 free credit)
     const deepgramKey = process.env.DEEPGRAM_API_KEY;
     if (deepgramKey) {
-      const dgModel = process.env.DEEPGRAM_TTS_MODEL || "aura-2-helios-en"; // British Male
+      const dgModel = process.env.DEEPGRAM_TTS_MODEL || "aura-2-draco-en"; // British Male Baritone
       const dgRes = await fetch(
         `https://api.deepgram.com/v1/speak?model=${encodeURIComponent(dgModel)}&encoding=mp3`,
         {
