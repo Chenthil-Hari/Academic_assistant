@@ -612,6 +612,77 @@ export const AI_TOOLS_DEFINITIONS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "toggle_flashlight",
+      description: "Turn the Android phone's flashlight / torch ON or OFF.",
+      parameters: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean", description: "true to turn flashlight ON, false to turn OFF." },
+        },
+        required: ["enabled"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "navigate_maps",
+      description: "Open Google Maps navigation or search for a destination/place on the Android phone (e.g. 'Navigate to Airport', 'Directions to Amrita').",
+      parameters: {
+        type: "object",
+        properties: {
+          destination: { type: "string", description: "Place, address, or destination name." },
+        },
+        required: ["destination"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_web_or_youtube",
+      description: "Search Google Web or YouTube on the Android phone (e.g. 'Search DBMS on YouTube', 'Google GATE 2027 syllabus').",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Search query." },
+          platform: { type: "string", enum: ["web", "youtube"], description: "Target platform: 'youtube' or 'web'." },
+        },
+        required: ["query", "platform"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "play_music_or_media",
+      description: "Play a song, artist, or playlist on Spotify, YouTube Music, or default media player (e.g. 'Play Believer on Spotify').",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Song, artist, or playlist name." },
+          app: { type: "string", description: "Optional preferred app (e.g. 'spotify', 'youtube music')." },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "open_camera",
+      description: "Open the Android phone's Camera in photo or video mode.",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["photo", "video"], description: "Camera mode: 'photo' or 'video'." },
+        },
+      },
+    },
+  },
 ];
 
 function resolveTargetDateAndDay(input?: string): {
@@ -2303,6 +2374,106 @@ export async function executeAiTool(
         status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
         target,
         message: messageText,
+      };
+    }
+
+    case "toggle_flashlight": {
+      const enabled = Boolean(args?.enabled);
+      const deviceAction = {
+        action: "TOGGLE_FLASHLIGHT",
+        enabled: String(enabled),
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        enabled,
+      };
+    }
+
+    case "navigate_maps": {
+      const destination = String(args?.destination || "").trim();
+      const deviceAction = {
+        action: "NAVIGATE_MAPS",
+        destination,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        destination,
+      };
+    }
+
+    case "search_web_or_youtube": {
+      const query = String(args?.query || "").trim();
+      const platform = args?.platform === "youtube" ? "youtube" : "web";
+      const deviceAction = {
+        action: platform === "youtube" ? "YOUTUBE_SEARCH" : "WEB_SEARCH",
+        query,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        platform,
+        query,
+      };
+    }
+
+    case "play_music_or_media": {
+      const query = String(args?.query || "").trim();
+      const app = String(args?.app || "").trim().toLowerCase();
+      const deviceAction = {
+        action: "PLAY_MEDIA",
+        query,
+        app,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        query,
+        app,
+      };
+    }
+
+    case "open_camera": {
+      const mode = args?.mode === "video" ? "video" : "photo";
+      const deviceAction = {
+        action: "OPEN_CAMERA",
+        mode,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        mode,
       };
     }
 
