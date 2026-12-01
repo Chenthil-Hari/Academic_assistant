@@ -683,6 +683,64 @@ export const AI_TOOLS_DEFINITIONS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "set_phone_timer",
+      description: "Set a countdown timer on the Android phone (e.g. 'Set a 25 minute study timer' -> 1500 seconds).",
+      parameters: {
+        type: "object",
+        properties: {
+          seconds: { type: "number", description: "Duration of the timer in seconds (e.g., 1500 for 25 minutes)." },
+          label: { type: "string", description: "Optional timer label (e.g., 'Study Session', 'Pomodoro')." },
+        },
+        required: ["seconds"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "open_local_file",
+      description: "Search the phone's Downloads folder by keyword and open a matching video (.mp4, .mkv), PDF (.pdf), or document.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Keyword(s) from the filename (e.g., 'compiler design', 'dbms notes')." },
+          fileType: { type: "string", enum: ["video", "pdf", "any"], description: "File type filter: 'video', 'pdf', or 'any'." },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "control_device_setting",
+      description: "Toggle Do Not Disturb (DND) or open Quick Settings panels for Wi-Fi, Bluetooth, Volume, or Brightness on the Android phone.",
+      parameters: {
+        type: "object",
+        properties: {
+          setting: { type: "string", enum: ["dnd", "wifi", "bluetooth", "volume", "brightness"], description: "Target setting." },
+          state: { type: "string", enum: ["on", "off", "open"], description: "Desired state ('on'/'off' for DND, 'open' for settings panels)." },
+        },
+        required: ["setting"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "read_notifications",
+      description: "Read recent incoming phone notifications aloud on the Android device (optionally filtered by app name like WhatsApp).",
+      parameters: {
+        type: "object",
+        properties: {
+          filterApp: { type: "string", description: "Optional app name filter (e.g. 'whatsapp', 'telegram')." },
+        },
+      },
+    },
+  },
 ];
 
 function resolveTargetDateAndDay(input?: string): {
@@ -2474,6 +2532,91 @@ export async function executeAiTool(
         fcmSent: fcmResult.sent,
         status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
         mode,
+      };
+    }
+
+    case "set_phone_timer": {
+      const seconds = Math.max(1, Math.round(Number(args?.seconds || 60)));
+      const label = String(args?.label || "J.A.R.V.I.S. Timer").trim();
+      const deviceAction = {
+        action: "SET_TIMER",
+        seconds: String(seconds),
+        label,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        seconds,
+        label,
+      };
+    }
+
+    case "open_local_file": {
+      const query = String(args?.query || "").trim();
+      const fileType = args?.fileType === "video" || args?.fileType === "pdf" ? args.fileType : "any";
+      const deviceAction = {
+        action: "OPEN_LOCAL_FILE",
+        query,
+        fileType,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        query,
+        fileType,
+      };
+    }
+
+    case "control_device_setting": {
+      const setting = String(args?.setting || "dnd").trim().toLowerCase();
+      const state = String(args?.state || (setting === "dnd" ? "on" : "open")).trim().toLowerCase();
+      const deviceAction = {
+        action: "DEVICE_SETTING",
+        setting,
+        state,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        setting,
+        state,
+      };
+    }
+
+    case "read_notifications": {
+      const filterApp = String(args?.filterApp || "").trim().toLowerCase();
+      const deviceAction = {
+        action: "READ_NOTIFICATIONS",
+        filterApp,
+      };
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
+        filterApp,
       };
     }
 
