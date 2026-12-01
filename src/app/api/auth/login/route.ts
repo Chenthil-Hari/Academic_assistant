@@ -74,6 +74,7 @@ export async function POST(req: NextRequest) {
     const response = NextResponse.json({
       success: true,
       message: "Logged in successfully.",
+      token,
       user: {
         id: user._id,
         name: user.name,

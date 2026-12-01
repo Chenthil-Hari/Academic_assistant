@@ -27,6 +27,8 @@ export interface IUser extends Document {
   telegramChatId?: string;
   telegramLinkToken?: string;
   telegramLinkTokenExpires?: Date;
+  androidFcmToken?: string;
+  androidDeviceName?: string;
   resetPasswordToken?: string;
   resetPasswordExpires?: Date;
   role: "admin" | "student";
@@ -120,6 +122,14 @@ const UserSchema = new Schema<IUser>(
     },
     telegramLinkTokenExpires: {
       type: Date,
+    },
+    androidFcmToken: {
+      type: String,
+      default: "",
+    },
+    androidDeviceName: {
+      type: String,
+      default: "",
     },
     resetPasswordToken: {
       type: String,

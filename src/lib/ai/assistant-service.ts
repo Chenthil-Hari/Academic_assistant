@@ -117,6 +117,7 @@ export interface ChatResponse {
   conversationId: string;
   response: string;
   toolCallsMade?: string[];
+  deviceActions?: Record<string, string>[];
 }
 
 export async function processUserMessage(params: {
@@ -165,6 +166,7 @@ export async function processUserMessage(params: {
 
   let assistantReply = "";
   const toolCallsMade: string[] = [];
+  const deviceActions: Record<string, string>[] = [];
 
   // Check if AI provider API key is set
   if (apiKey && apiKey !== "your_openai_api_key_here") {
@@ -287,6 +289,9 @@ CRITICAL OPERATIONAL PROTOCOLS:
           }
 
           const toolResult = await executeAiTool(toolCall.function.name, toolArgs, userId);
+          if (toolResult?.deviceAction) {
+            deviceActions.push(toolResult.deviceAction);
+          }
 
           chatMessages.push({
             role: "tool",
@@ -334,6 +339,7 @@ CRITICAL OPERATIONAL PROTOCOLS:
     conversationId: conversation._id.toString(),
     response: assistantReply,
     toolCallsMade,
+    deviceActions,
   };
 }
 

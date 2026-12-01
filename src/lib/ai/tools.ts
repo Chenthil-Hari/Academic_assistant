@@ -553,6 +553,50 @@ export const AI_TOOLS_DEFINITIONS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "set_phone_alarm",
+      description: "Set an alarm on the student's linked Android phone via J.A.R.V.I.S. companion app (e.g. 'Set an alarm for 6:30 AM to revise DBMS').",
+      parameters: {
+        type: "object",
+        properties: {
+          hour: { type: "number", description: "Hour in 24-hour format (0 to 23)." },
+          minute: { type: "number", description: "Minute (0 to 59)." },
+          label: { type: "string", description: "Alarm label/message." },
+        },
+        required: ["hour", "minute"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "open_phone_app",
+      description: "Open an installed app on the student's linked Android phone (e.g. WhatsApp, YouTube, Spotify, Chrome, Gmail, Camera, Settings, Maps).",
+      parameters: {
+        type: "object",
+        properties: {
+          appName: { type: "string", description: "Name of the app to open (e.g. 'WhatsApp', 'YouTube')." },
+        },
+        required: ["appName"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "make_phone_call",
+      description: "Place a SIM phone call from the student's linked Android phone to a phone number or contact name (e.g. 'Call Amma', 'Call 9876543210').",
+      parameters: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Phone number or contact name to call." },
+        },
+        required: ["target"],
+      },
+    },
+  },
 ];
 
 function resolveTargetDateAndDay(input?: string): {
@@ -2138,6 +2182,89 @@ export async function executeAiTool(
         })),
         todaySchedule,
         upcomingEvents: upcomingEvents.events || [],
+      };
+    }
+
+    case "set_phone_alarm": {
+      const hour = Math.min(23, Math.max(0, Number(args?.hour ?? 7)));
+      const minute = Math.min(59, Math.max(0, Number(args?.minute ?? 0)));
+      const label = String(args?.label || "J.A.R.V.I.S. Alarm").trim();
+
+      const deviceAction = {
+        action: "SET_ALARM",
+        hour: String(hour),
+        minute: String(minute),
+        label,
+      };
+
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        fcmNote: fcmResult.reason || "Dispatched to Android device.",
+        formattedTime: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+        label,
+      };
+    }
+
+    case "open_phone_app": {
+      const appName = String(args?.appName || "").trim();
+      const lowerApp = appName.toLowerCase();
+      const packageMap: Record<string, string> = {
+        whatsapp: "com.whatsapp",
+        youtube: "com.google.android.youtube",
+        spotify: "com.spotify.music",
+        instagram: "com.instagram.android",
+        chrome: "com.android.chrome",
+        gmail: "com.google.android.gm",
+        maps: "com.google.android.apps.maps",
+        "google maps": "com.google.android.apps.maps",
+        telegram: "org.telegram.messenger",
+        settings: "com.android.settings",
+        clock: "com.google.android.deskclock",
+        calculator: "com.google.android.calculator",
+      };
+      const packageName = packageMap[lowerApp] || "";
+      const deviceAction = {
+        action: "OPEN_APP",
+        appName,
+        packageName,
+      };
+
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        fcmNote: fcmResult.reason || "Dispatched to Android device.",
+        appName,
+      };
+    }
+
+    case "make_phone_call": {
+      const target = String(args?.target || "").trim();
+      const deviceAction = {
+        action: "MAKE_CALL",
+        target,
+      };
+
+      const userDoc = await User.findById(userObjectId).select("androidFcmToken").lean();
+      const { sendAndroidDeviceCommand } = await import("@/lib/notifications/fcm");
+      const fcmResult = await sendAndroidDeviceCommand(userDoc?.androidFcmToken || "", deviceAction);
+
+      return {
+        success: true,
+        deviceAction,
+        fcmSent: fcmResult.sent,
+        fcmNote: fcmResult.reason || "Dispatched to Android device.",
+        target,
       };
     }
 
