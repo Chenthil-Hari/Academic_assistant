@@ -266,6 +266,32 @@ export const AI_TOOLS_DEFINITIONS = [
   {
     type: "function" as const,
     function: {
+      name: "mark_subject_attendance",
+      description: "Mark a specific subject's class as Attended (present), Absent, Duty Leave, or Cancelled for today, yesterday, or a specific date (e.g. 'mark me present for Compiler Design today').",
+      parameters: {
+        type: "object",
+        properties: {
+          subjectQuery: {
+            type: "string",
+            description: "Subject name or code (e.g. 'Compiler Design', 'DBMS', '23CS301').",
+          },
+          status: {
+            type: "string",
+            enum: ["Attended", "Absent", "Cancelled"],
+            description: "Attendance status to set ('Attended' for present, 'Absent' for absent, 'Cancelled' if class was cancelled).",
+          },
+          dateOrDay: {
+            type: "string",
+            description: "Optional date or day (e.g. 'today', 'yesterday', 'Monday', '2026-12-02'). Defaults to 'today'.",
+          },
+        },
+        required: ["subjectQuery", "status"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
       name: "get_gate_study_schedule_today",
       description: "Retrieve the student's scheduled GATE 2027 study plan for today, including subjects to watch, time slots, planned lecture hours, and remaining videos to watch today (under the 10h/day cap).",
       parameters: {
@@ -1193,6 +1219,120 @@ export async function executeAiTool(
       }
 
       return { error: `Action '${action}' not supported.` };
+    }
+
+    case "mark_subject_attendance": {
+      const subjectQuery = String(args?.subjectQuery || "").trim().toLowerCase();
+      const status = (args?.status || "Attended") as "Attended" | "Absent" | "Cancelled";
+      const { targetDate, dateStr, dayName } = resolveTargetDateAndDay(args?.dateOrDay);
+
+      if (!subjectQuery) {
+        return { success: false, error: "Please specify which subject to mark." };
+      }
+
+      const { getOrCreateDailyCheckin } = await import("@/lib/attendance/session-generator");
+      const { createAuditLog } = await import("@/lib/db/audit");
+      const checkin = await getOrCreateDailyCheckin(userObjectId, targetDate);
+
+      const matchedItems = checkin.items.filter(
+        (i) =>
+          i.subjectName.toLowerCase().includes(subjectQuery) ||
+          i.subjectCode.toLowerCase().includes(subjectQuery)
+      );
+
+      let targetSubjectId: mongoose.Types.ObjectId | null = null;
+      let targetSubjectCode = "";
+      let targetSubjectName = "";
+      let updatedCount = 0;
+
+      if (matchedItems.length > 0) {
+        for (const item of matchedItems) {
+          await Attendance.updateOne(
+            { _id: item.attendanceId, userId: userObjectId },
+            { $set: { status, markedAt: new Date(), source: "ai_assistant" } }
+          );
+          updatedCount++;
+          targetSubjectId = new mongoose.Types.ObjectId(item.subjectId);
+          targetSubjectCode = item.subjectCode;
+          targetSubjectName = item.subjectName;
+        }
+      } else {
+        const subjects = await Subject.find({ userId: userObjectId });
+        const matchedSubject = subjects.find(
+          (s) =>
+            s.name.toLowerCase().includes(subjectQuery) ||
+            s.code.toLowerCase().includes(subjectQuery)
+        );
+
+        if (!matchedSubject) {
+          return {
+            success: false,
+            error: `Could not find a subject matching "${args?.subjectQuery}".`,
+          };
+        }
+
+        targetSubjectId = matchedSubject._id;
+        targetSubjectCode = matchedSubject.code;
+        targetSubjectName = matchedSubject.name;
+
+        const dayStart = new Date(targetDate);
+        dayStart.setHours(0, 0, 0, 0);
+        const dayEnd = new Date(targetDate);
+        dayEnd.setHours(23, 59, 59, 999);
+
+        const existing = await Attendance.findOne({
+          userId: userObjectId,
+          subjectId: matchedSubject._id,
+          date: { $gte: dayStart, $lte: dayEnd },
+        });
+
+        if (existing) {
+          existing.status = status;
+          existing.markedAt = new Date();
+          existing.source = "ai_assistant";
+          await existing.save();
+        } else {
+          await Attendance.create({
+            userId: userObjectId,
+            subjectId: matchedSubject._id,
+            date: targetDate,
+            status,
+            markedAt: new Date(),
+            source: "ai_assistant",
+          });
+        }
+        updatedCount = 1;
+      }
+
+      await createAuditLog({
+        userId: userObjectId,
+        action: "AI_ASSISTANT_MARK_SUBJECT",
+        entityType: "Attendance",
+        entityId: targetSubjectId || userObjectId,
+        newData: { subjectCode: targetSubjectCode, date: dateStr, status, updatedCount },
+        reason: `Marked ${targetSubjectCode} as ${status} on ${dateStr} via J.A.R.V.I.S.`,
+      });
+
+      const allRecords = targetSubjectId
+        ? await Attendance.find({ userId: userObjectId, subjectId: targetSubjectId })
+        : [];
+      const attended = allRecords.filter((r) => r.status === "Attended").length;
+      const absent = allRecords.filter((r) => r.status === "Absent").length;
+      const conducted = attended + absent;
+      const updatedPercentage = conducted > 0 ? Number(((attended / conducted) * 100).toFixed(1)) : 100;
+
+      return {
+        success: true,
+        subjectCode: targetSubjectCode,
+        subjectName: targetSubjectName,
+        date: dateStr,
+        dayName,
+        status,
+        updatedCount,
+        attended,
+        conducted,
+        updatedPercentage,
+      };
     }
 
     case "get_subject_attendance": {
