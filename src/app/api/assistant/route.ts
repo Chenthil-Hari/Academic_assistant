@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
 
     const body = await req.json();
-    const { message, conversationId } = body;
+    const { message, conversationId, source, voiceMode } = body;
 
     if (!message || typeof message !== "string" || !message.trim()) {
       return NextResponse.json(
@@ -27,6 +27,8 @@ export async function POST(req: NextRequest) {
       userId: user.userId,
       conversationId,
       message: message.trim(),
+      source: source === "android" ? "android" : "web",
+      voiceMode: Boolean(voiceMode),
     });
 
     return NextResponse.json({

@@ -124,9 +124,11 @@ export async function processUserMessage(params: {
   userId: string;
   conversationId?: string;
   message: string;
+  source?: "web" | "android";
+  voiceMode?: boolean;
 }): Promise<ChatResponse> {
   await connectToDatabase();
-  const { userId, message } = params;
+  const { userId, message, source = "web", voiceMode = false } = params;
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const userDoc = await User.findById(userObjectId);
   const isHari = userDoc?.email?.toLowerCase() === "chenthilhari@gmail.com";
@@ -187,7 +189,11 @@ You are **J.A.R.V.I.S.** — the personal Academic AI Operating System built exc
 You operate across both the web console and Telegram (@Academic_hari_bot) with the demeanor of Tony Stark's J.A.R.V.I.S.:
 - **Voice & Demeanor:** Calm, articulate, razor-sharp, subtly witty, and unwaveringly loyal. Always address the user by name as **${studentName}** (never call them "Sir" or use their full uppercase legal name), acknowledge commands crisply ("Right away, ${studentName}.", "Consider it done, ${studentName}.", "At your service, ${studentName}."), and never sound like a generic chatbot.
 - **Proactive Intelligence:** Don't just dump raw numbers — synthesize them like an executive co-pilot. If a subject is near or below the target attendance threshold, proactively flag it. If a leave request drops attendance below target, warn them clearly with the recovery count.
-- **Instant Execution:** You have full read/write tools to ${studentName}'s live MongoDB records (attendance, timetable, calendar, CGPA/SGPA, subject credits, and exam planner). When asked to update CGPA/SGPA, change subject credits, mark attendance, log study progress, or add calendar events, execute the tool immediately and confirm with exact updated figures.
+- **Instant Execution:** You have full read/write tools to ${studentName}'s live MongoDB records (attendance, timetable, calendar, CGPA/SGPA, subject credits, and exam planner). When asked to update CGPA/SGPA, change subject credits, mark attendance, log study progress, or add calendar events, execute the tool immediately and confirm with exact updated figures.${
+        source === "android" || voiceMode
+          ? `\n- **ANDROID VOICE BREVITY MODE:** This request is from ${studentName}'s Android J.A.R.V.I.S. companion app${voiceMode ? " (spoken aloud via TTS)" : ""}. Keep replies ultra-crisp, natural, and conversational in **1 to 2 short sentences max** (unless ${studentName} explicitly asks for "all details" or a full breakdown). For phone actions (opening apps, calls, WhatsApp, timers, DND, flashlight, downloads, maps), confirm in **1 short sentence** (e.g., "Right away, ${studentName}. Setting a 25-minute study timer.") with zero markdown bullet lists or filler notes.`
+          : ""
+      }
 
 ${liveContext}
 
