@@ -15,6 +15,10 @@ import {
   ShieldCheck,
   History,
   X,
+  Smartphone,
+  Download,
+  CheckCircle2,
+  Target,
 } from "lucide-react";
 
 interface Message {
@@ -87,7 +91,44 @@ function AssistantChat() {
   const [inputMessage, setInputMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [showHistoryMobile, setShowHistoryMobile] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [studyGoal, setStudyGoal] = useState({ completedHours: 2, targetHours: 3 });
+  const [syncTasks, setSyncTasks] = useState<any[]>([]);
+  const [syncDevices, setSyncDevices] = useState<any[]>([]);
+  const [newTaskTime, setNewTaskTime] = useState("8:30 PM");
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [savingSync, setSavingSync] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const loadJarvisSync = async () => {
+    try {
+      const res = await fetch("/api/jarvis/sync");
+      const data = await res.json();
+      if (data.success) {
+        if (data.studyGoal) setStudyGoal(data.studyGoal);
+        if (Array.isArray(data.tasks)) setSyncTasks(data.tasks);
+        if (Array.isArray(data.devices)) setSyncDevices(data.devices);
+      }
+    } catch {}
+  };
+
+  const saveJarvisSync = async (patch: { studyGoal?: any; tasks?: any[]; devices?: any[] }) => {
+    setSavingSync(true);
+    try {
+      const res = await fetch("/api/jarvis/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (data.studyGoal) setStudyGoal(data.studyGoal);
+        if (Array.isArray(data.tasks)) setSyncTasks(data.tasks);
+        if (Array.isArray(data.devices)) setSyncDevices(data.devices);
+      }
+    } catch {}
+    setSavingSync(false);
+  };
   const initialQueryFired = useRef(false); // BUG FIX: prevent double-fire of initial query
 
   useEffect(() => {
@@ -317,21 +358,35 @@ function AssistantChat() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 md:hidden">
+          <div className="flex items-center gap-1.5">
             <button
-              onClick={() => setShowHistoryMobile(true)}
-              className="rounded-xl border p-2 text-muted-foreground hover:bg-muted"
-              title="Chat History"
+              onClick={() => {
+                loadJarvisSync();
+                setShowSyncModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-bold text-cyan-400 hover:bg-cyan-500/20 transition-colors"
+              title="Sync My Day & J.A.R.V.I.S. APK"
             >
-              <History className="h-4 w-4" />
+              <Smartphone className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">My Day &amp; APK</span>
             </button>
-            <button
-              onClick={handleNewChat}
-              className="rounded-xl bg-primary/10 text-primary border border-primary/20 p-2 hover:bg-primary/20"
-              title="New Chat"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+
+            <div className="flex items-center gap-1.5 md:hidden">
+              <button
+                onClick={() => setShowHistoryMobile(true)}
+                className="rounded-xl border p-2 text-muted-foreground hover:bg-muted"
+                title="Chat History"
+              >
+                <History className="h-4 w-4" />
+              </button>
+              <button
+                onClick={handleNewChat}
+                className="rounded-xl bg-primary/10 text-primary border border-primary/20 p-2 hover:bg-primary/20"
+                title="New Chat"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -456,6 +511,173 @@ function AssistantChat() {
           </ElectricBorder>
         </form>
       </div>
+
+      {/* J.A.R.V.I.S. Mobile & My Day Sync Modal */}
+      {showSyncModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-3xl border border-cyan-500/30 bg-[#0B1625] p-5 text-white shadow-2xl max-h-[85vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <Smartphone className="h-5 w-5 text-cyan-400" />
+                <div>
+                  <h3 className="text-sm font-bold tracking-wide">J.A.R.V.I.S. Sync Hub</h3>
+                  <p className="text-[11px] text-slate-400">2-way synced with your Android APK</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowSyncModal(false)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Study Goal */}
+            <div className="rounded-2xl border border-[#355675] bg-[#060E1A] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                  <Target className="h-4 w-4" /> Daily Study Goal
+                </span>
+                <span className="text-xs font-bold">
+                  {studyGoal.completedHours} / {studyGoal.targetHours} hrs
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-slate-400">Completed Hours</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={studyGoal.completedHours}
+                    onChange={(e) =>
+                      setStudyGoal({ ...studyGoal, completedHours: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded-xl border border-[#355675] bg-[#0B1625] px-3 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400">Target Hours</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={studyGoal.targetHours}
+                    onChange={(e) =>
+                      setStudyGoal({ ...studyGoal, targetHours: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded-xl border border-[#355675] bg-[#0B1625] px-3 py-1.5 text-xs text-white"
+                  />
+                </div>
+              </div>
+              <button
+                disabled={savingSync}
+                onClick={() => saveJarvisSync({ studyGoal })}
+                className="w-full rounded-xl bg-cyan-500/20 border border-cyan-400/40 py-1.5 text-xs font-bold text-cyan-300 hover:bg-cyan-500/30"
+              >
+                {savingSync ? "Syncing..." : "Save Study Goal to Phone"}
+              </button>
+            </div>
+
+            {/* Up Next Tasks */}
+            <div className="rounded-2xl border border-[#355675] bg-[#060E1A] p-4 space-y-2.5">
+              <div className="text-xs font-bold text-cyan-300">Up Next Tasks (My Day)</div>
+              <div className="space-y-1.5">
+                {syncTasks.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0B1625] px-3 py-2 text-xs"
+                  >
+                    <button
+                      onClick={() => {
+                        const updated = syncTasks.map((x) =>
+                          x.id === t.id ? { ...x, completed: !x.completed } : x
+                        );
+                        setSyncTasks(updated);
+                        saveJarvisSync({ tasks: updated });
+                      }}
+                      className="flex items-center gap-2 text-left flex-1"
+                    >
+                      <CheckCircle2
+                        className={`h-4 w-4 ${t.completed ? "text-emerald-400" : "text-slate-500"}`}
+                      />
+                      <span className="text-cyan-300 font-semibold w-16 shrink-0">{t.time}</span>
+                      <span className={t.completed ? "line-through text-slate-500" : "text-white"}>
+                        {t.title}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const updated = syncTasks.filter((x) => x.id !== t.id);
+                        setSyncTasks(updated);
+                        saveJarvisSync({ tasks: updated });
+                      }}
+                      className="text-slate-500 hover:text-red-400 p-1"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newTaskTime}
+                  onChange={(e) => setNewTaskTime(e.target.value)}
+                  placeholder="8:30 PM"
+                  className="w-24 rounded-xl border border-[#355675] bg-[#0B1625] px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={newTaskTitle}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  placeholder="New task..."
+                  className="flex-1 rounded-xl border border-[#355675] bg-[#0B1625] px-2.5 py-1.5 text-xs text-white"
+                />
+                <button
+                  onClick={() => {
+                    if (!newTaskTitle.trim()) return;
+                    const updated = [
+                      ...syncTasks,
+                      {
+                        id: `t_${Date.now()}`,
+                        time: newTaskTime.trim() || "9:00 PM",
+                        title: newTaskTitle.trim(),
+                        iconType: "book",
+                        completed: false,
+                      },
+                    ];
+                    setNewTaskTitle("");
+                    setSyncTasks(updated);
+                    saveJarvisSync({ tasks: updated });
+                  }}
+                  className="rounded-xl bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+
+            {/* Devices & APK Download */}
+            <div className="flex items-center justify-between rounded-2xl border border-[#355675] bg-[#060E1A] p-4">
+              <div>
+                <div className="text-xs font-bold text-white">J.A.R.V.I.S. Android App</div>
+                <div className="text-[11px] text-slate-400">
+                  {syncDevices.length} configured device(s) synced
+                </div>
+              </div>
+              <a
+                href="/downloads/jarvis.apk"
+                download
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-600 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download APK
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
