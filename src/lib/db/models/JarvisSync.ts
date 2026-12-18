@@ -24,6 +24,13 @@ export interface IJarvisSync extends Document {
   };
   tasks: IJarvisTask[];
   devices: IJarvisDevice[];
+  laptopStatus?: {
+    hostname: string;
+    batteryPct: number | null;
+    isCharging: boolean;
+    ramUsedPct: number;
+    lastHeartbeat: Date;
+  };
   updatedAt: Date;
 }
 
@@ -52,6 +59,13 @@ const JarvisSyncSchema = new Schema<IJarvisSync>(
         isOn: { type: Boolean, default: false },
       },
     ],
+    laptopStatus: {
+      hostname: { type: String, default: "" },
+      batteryPct: { type: Number, default: null },
+      isCharging: { type: Boolean, default: false },
+      ramUsedPct: { type: Number, default: 0 },
+      lastHeartbeat: { type: Date, default: null },
+    },
   },
   { timestamps: true }
 );

@@ -1,0 +1,115 @@
+import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
+import { authenticateRequest } from "@/lib/auth/middleware-utils";
+import connectToDatabase from "@/lib/db/connection";
+import { JarvisSync } from "@/lib/db/models/JarvisSync";
+import { LaptopCommand } from "@/lib/db/models/LaptopCommand";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  try {
+    const { user, errorResponse } = await authenticateRequest(req);
+    if (errorResponse || !user) return errorResponse;
+
+    await connectToDatabase();
+    const userObjectId = new mongoose.Types.ObjectId(user.userId);
+    const syncDoc: any = await JarvisSync.findOne({ userId: userObjectId }).lean();
+    const ls = syncDoc?.laptopStatus;
+    const lastSeenMs = ls?.lastHeartbeat ? new Date(ls.lastHeartbeat).getTime() : 0;
+    const connected = lastSeenMs > 0 && Date.now() - lastSeenMs < 25_000;
+
+    return NextResponse.json(
+      {
+        success: true,
+        connected,
+        hostname: ls?.hostname || "",
+        batteryPct: ls?.batteryPct ?? null,
+        isCharging: Boolean(ls?.isCharging),
+        ramUsedPct: ls?.ramUsedPct ?? 0,
+        lastHeartbeat: ls?.lastHeartbeat || null,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error: any) {
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const { user, errorResponse } = await authenticateRequest(req);
+    if (errorResponse || !user) return errorResponse;
+
+    await connectToDatabase();
+    const userObjectId = new mongoose.Types.ObjectId(user.userId);
+    const body = await req.json();
+    const action = String(body?.action || "");
+
+    if (action === "heartbeat") {
+      await JarvisSync.findOneAndUpdate(
+        { userId: userObjectId },
+        {
+          $set: {
+            laptopStatus: {
+              hostname: String(body.hostname || "Windows Laptop"),
+              batteryPct: body.batteryPct !== undefined ? body.batteryPct : null,
+              isCharging: Boolean(body.isCharging),
+              ramUsedPct: Number(body.ramUsedPct || 0),
+              lastHeartbeat: new Date(),
+            },
+          },
+        },
+        { upsert: true, setDefaultsOnInsert: true }
+      );
+
+      const pending = await LaptopCommand.find({
+        userId: userObjectId,
+        status: "pending",
+      })
+        .sort({ createdAt: 1 })
+        .limit(10)
+        .lean();
+
+      if (pending.length > 0) {
+        const ids = pending.map((c: any) => c._id);
+        await LaptopCommand.updateMany(
+          { _id: { $in: ids } },
+          { $set: { status: "executed", result: "Dispatched to laptop agent" } }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        commands: pending.map((c: any) => ({
+          id: String(c._id),
+          command: c.command,
+          target: c.target || "",
+          value: c.value || "",
+        })),
+      });
+    }
+
+    if (action === "command") {
+      const command = String(body?.command || "").trim();
+      if (!command) {
+        return NextResponse.json({ success: false, message: "Command required." }, { status: 400 });
+      }
+      const doc = await LaptopCommand.create({
+        userId: userObjectId,
+        command,
+        target: String(body?.target || ""),
+        value: String(body?.value || ""),
+        status: "pending",
+      });
+      return NextResponse.json({
+        success: true,
+        commandId: doc._id.toString(),
+      });
+    }
+
+    return NextResponse.json({ success: false, message: "Unknown action." }, { status: 400 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+  }
+}

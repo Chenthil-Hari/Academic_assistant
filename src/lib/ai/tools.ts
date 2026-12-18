@@ -757,6 +757,26 @@ export const AI_TOOLS_DEFINITIONS = [
   {
     type: "function" as const,
     function: {
+      name: "control_laptop",
+      description: "Control Hari's connected Windows laptop or check its live status/battery (e.g. 'open VS Code on my laptop', 'lock my laptop', 'mute my laptop', 'open youtube.com on my laptop', 'what is my laptop battery').",
+      parameters: {
+        type: "object",
+        properties: {
+          command: {
+            type: "string",
+            enum: ["status", "open_app", "open_url", "lock", "sleep", "mute", "volume"],
+            description: "Laptop command to run.",
+          },
+          target: { type: "string", description: "App name (e.g. 'vscode', 'chrome', 'notepad') or URL to open." },
+          value: { type: "string", description: "Optional value (e.g. volume level 0-100)." },
+        },
+        required: ["command"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
       name: "read_notifications",
       description: "Read recent incoming phone notifications aloud on the Android device (optionally filtered by app name like WhatsApp).",
       parameters: {
@@ -2757,6 +2777,54 @@ export async function executeAiTool(
         fcmSent: fcmResult.sent,
         status: fcmResult.sent ? "Dispatched via FCM." : "Queued for Android companion app execution.",
         filterApp,
+      };
+    }
+
+    case "control_laptop": {
+      const command = String(args?.command || "status").trim();
+      const target = String(args?.target || "").trim();
+      const value = String(args?.value || "").trim();
+      const { JarvisSync } = await import("@/lib/db/models/JarvisSync");
+      const { LaptopCommand } = await import("@/lib/db/models/LaptopCommand");
+
+      const syncDoc: any = await JarvisSync.findOne({ userId: userObjectId }).lean();
+      const ls = syncDoc?.laptopStatus;
+      const lastSeenMs = ls?.lastHeartbeat ? new Date(ls.lastHeartbeat).getTime() : 0;
+      const isOnline = lastSeenMs > 0 && Date.now() - lastSeenMs < 25_000;
+
+      if (command === "status") {
+        return {
+          success: true,
+          connected: isOnline,
+          hostname: ls?.hostname || "Windows Laptop",
+          batteryPct: ls?.batteryPct ?? null,
+          isCharging: Boolean(ls?.isCharging),
+          ramUsedPct: ls?.ramUsedPct ?? 0,
+        };
+      }
+
+      if (!isOnline) {
+        return {
+          success: false,
+          connected: false,
+          message: "Your Windows laptop agent is currently offline. Start 'JarvisLaptopAgent' on your PC to execute laptop commands.",
+        };
+      }
+
+      await LaptopCommand.create({
+        userId: userObjectId,
+        command,
+        target,
+        value,
+        status: "pending",
+      });
+
+      return {
+        success: true,
+        connected: true,
+        command,
+        target,
+        message: `Command '${command}'${target ? ` (${target})` : ""} sent to your laptop.`,
       };
     }
 
