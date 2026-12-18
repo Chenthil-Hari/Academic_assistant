@@ -24,6 +24,8 @@ export async function GET(req: NextRequest) {
         success: true,
         connected,
         hostname: ls?.hostname || "",
+        localIp: ls?.localIp || "",
+        agentPort: ls?.agentPort || 7777,
         batteryPct: ls?.batteryPct ?? null,
         isCharging: Boolean(ls?.isCharging),
         ramUsedPct: ls?.ramUsedPct ?? 0,
@@ -53,6 +55,8 @@ export async function POST(req: NextRequest) {
           $set: {
             laptopStatus: {
               hostname: String(body.hostname || "Windows Laptop"),
+              localIp: String(body.localIp || ""),
+              agentPort: Number(body.agentPort || 7777),
               batteryPct: body.batteryPct !== undefined ? body.batteryPct : null,
               isCharging: Boolean(body.isCharging),
               ramUsedPct: Number(body.ramUsedPct || 0),

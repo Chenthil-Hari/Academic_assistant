@@ -26,6 +26,8 @@ export interface IJarvisSync extends Document {
   devices: IJarvisDevice[];
   laptopStatus?: {
     hostname: string;
+    localIp: string;
+    agentPort: number;
     batteryPct: number | null;
     isCharging: boolean;
     ramUsedPct: number;
@@ -61,6 +63,8 @@ const JarvisSyncSchema = new Schema<IJarvisSync>(
     ],
     laptopStatus: {
       hostname: { type: String, default: "" },
+      localIp: { type: String, default: "" },
+      agentPort: { type: Number, default: 7777 },
       batteryPct: { type: Number, default: null },
       isCharging: { type: Boolean, default: false },
       ramUsedPct: { type: Number, default: 0 },

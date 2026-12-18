@@ -764,7 +764,22 @@ export const AI_TOOLS_DEFINITIONS = [
         properties: {
           command: {
             type: "string",
-            enum: ["status", "open_app", "open_url", "lock", "sleep", "mute", "volume"],
+            enum: [
+              "status",
+              "open_app",
+              "open_url",
+              "lock",
+              "sleep",
+              "shutdown",
+              "restart",
+              "mute",
+              "volume_up",
+              "volume_down",
+              "media_play_pause",
+              "media_next",
+              "media_prev",
+              "clipboard_set",
+            ],
             description: "Laptop command to run.",
           },
           target: { type: "string", description: "App name (e.g. 'vscode', 'chrome', 'notepad') or URL to open." },
