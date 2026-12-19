@@ -3,10 +3,10 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const versionCode = 27;
-  const versionName = "4.6";
+  const versionCode = 28;
+  const versionName = "4.7";
   const apkUrl = "https://hari07.tech/downloads/jarvis.apk";
-  const notes = "Optional Tailscale internet access, adaptive remote desktop, file previews and search, and automatic connection recovery. Update the Windows agent at https://hari07.tech/downloads/jarvis-agent-4.6.zip.";
+  const notes = "Clear Windows agent update guidance for file browsing and corrected battery reporting. Update the Windows agent at https://hari07.tech/downloads/jarvis-agent-4.7.zip.";
 
   return NextResponse.json(
     {
