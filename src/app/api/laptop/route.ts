@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
         connected,
         hostname: ls?.hostname || "",
         localIp: ls?.localIp || "",
+        macAddress: ls?.macAddress || "",
         agentPort: ls?.agentPort || 7777,
         batteryPct: ls?.batteryPct ?? null,
         isCharging: Boolean(ls?.isCharging),
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
             laptopStatus: {
               hostname: String(body.hostname || "Windows Laptop"),
               localIp: String(body.localIp || ""),
+              macAddress: String(body.macAddress || ""),
               agentPort: Number(body.agentPort || 7777),
               batteryPct: body.batteryPct !== undefined ? body.batteryPct : null,
               isCharging: Boolean(body.isCharging),
