@@ -6,17 +6,6 @@ import { JarvisSync } from "@/lib/db/models/JarvisSync";
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_TASKS = [
-  { id: "t1", time: "8:30 PM", title: "GATE revision", iconType: "book", completed: false },
-  { id: "t2", time: "9:30 PM", title: "Cloud assignment", iconType: "laptop", completed: false },
-];
-
-const DEFAULT_DEVICES = [
-  { id: "d_lamp", name: "Desk lamp", type: "lamp", endpoint: "", isOn: false },
-  { id: "d_laptop", name: "Laptop", type: "laptop", endpoint: "", isOn: false },
-  { id: "d_esp", name: "ESP32 Room Node", type: "esp32", endpoint: "", isOn: false },
-];
-
 export async function GET(req: NextRequest) {
   try {
     const { user, errorResponse } = await authenticateRequest(req);
@@ -29,16 +18,16 @@ export async function GET(req: NextRequest) {
     if (!doc) {
       doc = await JarvisSync.create({
         userId: userObjectId,
-        studyGoal: { completedHours: 2, targetHours: 3 },
-        tasks: DEFAULT_TASKS,
-        devices: DEFAULT_DEVICES,
+        studyGoal: { completedHours: 0, targetHours: 3 },
+        tasks: [],
+        devices: [],
       });
     }
 
     return NextResponse.json(
       {
         success: true,
-        studyGoal: doc?.studyGoal || { completedHours: 2, targetHours: 3 },
+        studyGoal: doc?.studyGoal || { completedHours: 0, targetHours: 3 },
         tasks: doc?.tasks || [],
         devices: doc?.devices || [],
       },
@@ -62,6 +51,7 @@ export async function POST(req: NextRequest) {
     const update: Record<string, any> = {};
     if (body.studyGoal && typeof body.studyGoal === "object") {
       update.studyGoal = {
+        date: String(body.studyGoal.date || ""),
         completedHours: Math.max(0, Number(body.studyGoal.completedHours ?? 0)),
         targetHours: Math.max(0.5, Number(body.studyGoal.targetHours ?? 3)),
       };

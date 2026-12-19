@@ -19,6 +19,7 @@ export interface IJarvisDevice {
 export interface IJarvisSync extends Document {
   userId: mongoose.Types.ObjectId;
   studyGoal: {
+    date?: string;
     completedHours: number;
     targetHours: number;
   };
@@ -41,7 +42,8 @@ const JarvisSyncSchema = new Schema<IJarvisSync>(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true },
     studyGoal: {
-      completedHours: { type: Number, default: 2 },
+      date: { type: String, default: "" },
+      completedHours: { type: Number, default: 0 },
       targetHours: { type: Number, default: 3 },
     },
     tasks: [
