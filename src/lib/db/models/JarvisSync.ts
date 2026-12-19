@@ -26,6 +26,7 @@ export interface IJarvisSync extends Document {
   tasks: IJarvisTask[];
   devices: IJarvisDevice[];
   laptopStatus?: {
+    agentId?: string;
     hostname: string;
     localIp: string;
     macAddress: string;
@@ -65,6 +66,7 @@ const JarvisSyncSchema = new Schema<IJarvisSync>(
       },
     ],
     laptopStatus: {
+      agentId: { type: String, default: "" },
       hostname: { type: String, default: "" },
       localIp: { type: String, default: "" },
       macAddress: { type: String, default: "" },

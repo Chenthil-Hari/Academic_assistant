@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { authenticateRequest } from "@/lib/auth/middleware-utils";
 import connectToDatabase from "@/lib/db/connection";
-import { JarvisSync } from "@/lib/db/models/JarvisSync";
+import { JarvisSync, type IJarvisSync } from "@/lib/db/models/JarvisSync";
 import { LaptopCommand } from "@/lib/db/models/LaptopCommand";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
       {
         success: true,
         connected,
+        agentId: ls?.agentId || "",
         hostname: ls?.hostname || "",
         localIp: ls?.localIp || "",
         macAddress: ls?.macAddress || "",
@@ -48,6 +49,10 @@ export async function POST(req: NextRequest) {
     const userObjectId = new mongoose.Types.ObjectId(user.userId);
     const body = await req.json();
     const action = String(body?.action || "");
+    const agentId = String(body?.agentId || "");
+    if (agentId && !/^[A-Za-z0-9_-]{16}$/.test(agentId)) {
+      return NextResponse.json({ success: false, message: "Invalid agent identifier." }, { status: 400 });
+    }
 
     if (action === "heartbeat") {
       await JarvisSync.findOneAndUpdate(
@@ -55,6 +60,7 @@ export async function POST(req: NextRequest) {
         {
           $set: {
             laptopStatus: {
+              agentId,
               hostname: String(body.hostname || "Windows Laptop"),
               localIp: String(body.localIp || ""),
               macAddress: String(body.macAddress || ""),
@@ -69,20 +75,22 @@ export async function POST(req: NextRequest) {
         { upsert: true, setDefaultsOnInsert: true }
       );
 
-      const pending = await LaptopCommand.find({
-        userId: userObjectId,
-        status: "pending",
-      })
-        .sort({ createdAt: 1 })
-        .limit(10)
-        .lean();
-
-      if (pending.length > 0) {
-        const ids = pending.map((c: any) => c._id);
-        await LaptopCommand.updateMany(
-          { _id: { $in: ids } },
-          { $set: { status: "executed", result: "Dispatched to laptop agent" } }
-        );
+      // Claim each command once even if two heartbeats arrive together.
+      const cutoff = new Date(Date.now() - 30000);
+      const pending = [];
+      for (let i = 0; i < 10; i++) {
+        const command = await LaptopCommand.findOneAndUpdate(
+          {
+            userId: userObjectId,
+            status: "pending",
+            createdAt: { $gte: cutoff },
+            agentId: { $in: [agentId, "", null] },
+          },
+          { $set: { status: "executed", result: "Dispatched to laptop agent" } },
+          { sort: { createdAt: 1 } }
+        ).lean();
+        if (!command) break;
+        pending.push(command);
       }
 
       return NextResponse.json({
@@ -101,7 +109,14 @@ export async function POST(req: NextRequest) {
       if (!command) {
         return NextResponse.json({ success: false, message: "Command required." }, { status: 400 });
       }
+      const status = await JarvisSync.findOne({ userId: userObjectId }).select("laptopStatus").lean<Pick<IJarvisSync, "laptopStatus">>();
+      const laptop = status?.laptopStatus;
+      if (!laptop?.lastHeartbeat || Date.now() - new Date(laptop.lastHeartbeat).getTime() >= 25000 ||
+          (agentId && laptop.agentId && agentId !== laptop.agentId)) {
+        return NextResponse.json({ success: false, message: "Laptop offline or different agent." }, { status: 409 });
+      }
       const doc = await LaptopCommand.create({
+        agentId: laptop.agentId || "",
         userId: userObjectId,
         command,
         target: String(body?.target || ""),

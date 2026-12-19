@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from "mongoose";
 
 export interface ILaptopCommand extends Document {
   userId: mongoose.Types.ObjectId;
+  agentId?: string;
   command: string;
   target?: string;
   value?: string;
@@ -13,6 +14,7 @@ export interface ILaptopCommand extends Document {
 const LaptopCommandSchema = new Schema<ILaptopCommand>(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    agentId: { type: String, default: "" },
     command: { type: String, required: true },
     target: { type: String, default: "" },
     value: { type: String, default: "" },
